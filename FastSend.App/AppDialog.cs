@@ -128,6 +128,8 @@ internal sealed class AppDialog : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         if (Width <= 0 || Height <= 0) return;
+        using var canvas = new SolidBrush(Design.Bg);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
         using var path = UiShapes.RoundedRect(rect, Design.Radius);

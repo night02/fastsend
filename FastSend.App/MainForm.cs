@@ -41,6 +41,7 @@ internal sealed class MainForm : Form
     private readonly DesignPanel _addFriendCard;
     private readonly DesignPanel _profileCard;
     private readonly DesignPanel _updateCard;
+    private readonly DesignPanel _flowCard;
     private readonly DesignPanel _progressCard;
 
     private readonly TextBox _source;
@@ -94,60 +95,67 @@ internal sealed class MainForm : Form
         _avatarColor = _store.Profile.AvatarColor;
 
         Text = "FastSend";
-        Size = new Size(1120, 760);
+        Size = new Size(1280, 820);
+        MinimumSize = Size;
+        MaximumSize = Size;
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.None;
         BackColor = Design.Bg;
         ForeColor = Design.Text;
         DoubleBuffered = true;
 
-        // ---------- Barra de título ----------
-        var top = new Panel { Dock = DockStyle.Top, Height = 52, BackColor = Design.BgSoft };
-        top.Controls.Add(new BrandMark { Location = new Point(18, 8) });
+        // ---------- Barra superior ----------
+        var top = new TopBar { Dock = DockStyle.Top, Height = 60 };
+        top.Controls.Add(new BrandMark { Location = new Point(18, 13), Size = new Size(34, 34) });
         top.Controls.Add(new Label
         {
             Text = "FAST",
-            Font = Design.Ui(14, FontStyle.Bold),
+            Font = Design.Ui(13, FontStyle.Bold),
             ForeColor = Design.TextStrong,
-            Location = new Point(66, 12),
-            Size = new Size(48, 28),
+            BackColor = Design.BgSoft,
+            Location = new Point(64, 16),
+            Size = new Size(52, 26),
         });
         top.Controls.Add(new Label
         {
             Text = "SEND",
-            Font = Design.Ui(14, FontStyle.Bold),
-            ForeColor = Design.Accent2,
-            Location = new Point(112, 12),
-            Size = new Size(56, 28),
+            Font = Design.Ui(13, FontStyle.Bold),
+            ForeColor = Design.Accent,
+            BackColor = Design.BgSoft,
+            Location = new Point(112, 16),
+            Size = new Size(56, 26),
         });
         top.Controls.Add(new StatusChip
         {
             Text = "v" + UpdateService.CurrentVersion,
-            Location = new Point(178, 13),
-            Size = new Size(78, 26),
+            Location = new Point(180, 16),
+            Size = new Size(86, 28),
             DotColor = Design.Accent,
+            CanvasColor = Design.BgSoft,
         });
         _chipProfile = new StatusChip
         {
             Text = "Perfil: " + _store.Profile.Nickname,
-            Location = new Point(266, 13),
-            Size = new Size(150, 26),
+            Location = new Point(278, 16),
+            Size = new Size(190, 28),
             DotColor = Design.ColorFromHex(_store.Profile.AvatarColor),
+            CanvasColor = Design.BgSoft,
         };
         _chipProfile.Click += (_, _) => ShowSection(3);
         top.Controls.Add(_chipProfile);
         top.Controls.Add(new Label
         {
-            Text = "convite 1:1 · amigos locais · criptografado · usa o seu upload",
-            Font = Design.Ui(9.5f),
-            ForeColor = Design.Muted,
-            Location = new Point(430, 17),
-            Size = new Size(540, 20),
+            Text = "PONTO A PONTO  /  SEM CONTA  /  SEM NUVEM",
+            Font = Design.Ui(9, FontStyle.Bold),
+            ForeColor = Design.Faint,
+            BackColor = Design.BgSoft,
+            Location = new Point(492, 20),
+            Size = new Size(450, 20),
         });
 
-        var minimize = MakeWindowButton("—", 1020);
+        var minimize = MakeWindowButton("—", 1182);
         minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
-        var close = MakeWindowButton("×", 1066);
+        var close = MakeWindowButton("×", 1232);
         close.ForeColor = Design.Danger;
         close.Click += (_, _) => Close();
         top.Controls.Add(minimize);
@@ -155,12 +163,12 @@ internal sealed class MainForm : Form
         top.MouseDown += Top_MouseDown;
         Controls.Add(top);
 
-        // ---------- Sidebar ----------
-        var sidebar = new SidebarHost { Location = new Point(0, 52), Size = new Size(240, 708) };
-        sidebar.Controls.Add(MakeSection("TRANSFERÊNCIA", 26));
-        _navSend = MakeNav("Enviar", 52, true);
-        _navRecv = MakeNav("Receber", 100, false);
-        _navFriends = MakeNav("Amigos", 148, false);
+        // ---------- Navegação lateral ----------
+        var sidebar = new SidebarHost { Location = new Point(0, 60), Size = new Size(224, 760) };
+        sidebar.Controls.Add(MakeSection("NAVEGAÇÃO", 22));
+        _navSend = MakeNav("Enviar", "01", NavGlyph.Send, 54, true);
+        _navRecv = MakeNav("Receber", "02", NavGlyph.Receive, 116, false);
+        _navFriends = MakeNav("Amigos", "03", NavGlyph.Friends, 178, false);
         _navSend.Click += (_, _) => ShowSection(0);
         _navRecv.Click += (_, _) => ShowSection(1);
         _navFriends.Click += (_, _) => ShowSection(2);
@@ -168,61 +176,75 @@ internal sealed class MainForm : Form
         sidebar.Controls.Add(_navRecv);
         sidebar.Controls.Add(_navFriends);
 
-        sidebar.Controls.Add(MakeSection("SISTEMA", 210));
-        _navProfile = MakeNav("Perfil local", 234, false);
-        _navUpdate = MakeNav("Atualizações", 282, false);
+        sidebar.Controls.Add(MakeSection("CONFIGURAÇÃO", 258));
+        _navProfile = MakeNav("Perfil local", "04", NavGlyph.Profile, 290, false);
+        _navUpdate = MakeNav("Atualizações", "05", NavGlyph.Update, 352, false);
         _navProfile.Click += (_, _) => ShowSection(3);
         _navUpdate.Click += (_, _) => ShowSection(4);
         sidebar.Controls.Add(_navProfile);
         sidebar.Controls.Add(_navUpdate);
 
-        var badge = new DesignPanel
+        var localCard = new DesignPanel
         {
-            Location = new Point(18, 558),
-            Size = new Size(204, 128),
-            Radius = 12,
+            Location = new Point(14, 568),
+            Size = new Size(196, 148),
+            Radius = 10,
+            AccentBar = true,
             BackColor = Design.Panel,
         };
-        badge.Controls.Add(new Label
+        localCard.Controls.Add(new Label
         {
-            Text = "●  100% local",
-            Font = Design.Ui(10, FontStyle.Bold),
-            ForeColor = Design.Success,
-            Location = new Point(14, 12),
-            Size = new Size(180, 22),
+            Text = "LOCAL FIRST",
+            Font = Design.Ui(9.5f, FontStyle.Bold),
+            ForeColor = Design.Accent,
+            BackColor = Design.Panel,
+            Location = new Point(14, 18),
+            Size = new Size(168, 20),
         });
-        badge.Controls.Add(new Label
+        localCard.Controls.Add(new Label
         {
-            Text = "Sem conta, sem servidor,\nsem nuvem. Conexão direta.",
-            Font = Design.Ui(9.5f),
-            ForeColor = Design.Muted,
-            Location = new Point(14, 40),
-            Size = new Size(180, 40),
+            Text = "Sem conta.\nSem servidor.\nSem nuvem.",
+            Font = Design.Ui(10),
+            ForeColor = Design.Text,
+            BackColor = Design.Panel,
+            Location = new Point(14, 44),
+            Size = new Size(168, 58),
         });
-        badge.Controls.Add(new Label
+        localCard.Controls.Add(new Label
         {
             Text = "Convites FSF-... viram amigos.\nEnvie só arquivos seus.",
-            Font = Design.Ui(9),
+            Font = Design.Ui(8.5f),
             ForeColor = Design.Faint,
-            Location = new Point(14, 86),
-            Size = new Size(180, 38),
+            BackColor = Design.Panel,
+            Location = new Point(14, 105),
+            Size = new Size(168, 32),
         });
-        sidebar.Controls.Add(badge);
+        sidebar.Controls.Add(localCard);
+        sidebar.Controls.Add(new Label
+        {
+            Text = "FASTSEND  ·  v" + UpdateService.CurrentVersion,
+            Font = Design.Mono(8),
+            ForeColor = Design.Faint,
+            BackColor = Design.BgSoft,
+            Location = new Point(18, 730),
+            Size = new Size(190, 18),
+        });
         Controls.Add(sidebar);
 
         // ---------- Conteúdo ----------
-        var content = new ContentHost { Location = new Point(240, 52), Size = new Size(880, 708) };
+        var content = new ContentHost { Location = new Point(224, 60), Size = new Size(1056, 760) };
         Controls.Add(content);
 
-        _eyebrow = MakeEyebrow("TRANSFERÊNCIA DE ARQUIVOS", 28, 24);
-        _heading = MakeHeading("Compartilhe sua pasta", 28, 44);
+        _eyebrow = MakeEyebrow("01 / TRANSFERÊNCIA DE ARQUIVOS", 28, 22);
+        _heading = MakeHeading("Compartilhe sua pasta", 28, 46);
         _subtitle = new Label
         {
             Text = "Gere um convite e deixe a outra pessoa baixar usando o seu upload.",
             Font = Design.Ui(11),
             ForeColor = Design.Muted,
-            Location = new Point(28, 78),
-            Size = new Size(560, 22),
+            BackColor = Design.Bg,
+            Location = new Point(28, 92),
+            Size = new Size(720, 24),
         };
         content.Controls.Add(_eyebrow);
         content.Controls.Add(_heading);
@@ -231,191 +253,216 @@ internal sealed class MainForm : Form
         _chipStatus = new StatusChip
         {
             Text = "Pronto",
-            Location = new Point(610, 26),
+            Location = new Point(792, 24),
             Size = new Size(112, 28),
             DotColor = Design.Success,
+            CanvasColor = Design.BgSoft,
         };
         _chipUpdate = new StatusChip
         {
             Text = "Atualizado",
-            Location = new Point(730, 26),
-            Size = new Size(122, 28),
+            Location = new Point(912, 24),
+            Size = new Size(116, 28),
             DotColor = Design.Accent2,
+            CanvasColor = Design.BgSoft,
         };
         _chipUpdate.Click += ChipUpdate_Click;
         content.Controls.Add(_chipStatus);
         content.Controls.Add(_chipUpdate);
 
         // Envio
-        _sendCard = MakeCard(28, 118, 824, 250);
-        _sendCard.Controls.Add(MakeCardHead("Pasta ou arquivo para enviar", "O host é quem está com o arquivo."));
-        _source = MakeInput(20, 66, 520, 34);
+        _sendCard = MakeCard(28, 140, 1000, 270);
+        _sendCard.Controls.Add(MakeCardHead("01", "Origem da transferência", "O host é quem está com o arquivo.", "PASTA / ARQUIVO", 1000));
+        _source = MakeInput(24, 76, 660, 44);
         _source.ReadOnly = true;
         _sendCard.Controls.Add(_source);
-
-        var pickFolder = MakeButton("Escolher pasta", 550, 66, 120, 34);
+        var pickFolder = MakeButton("Escolher pasta", 696, 76, 140, 44);
         pickFolder.Click += PickFolder_Click;
         _sendCard.Controls.Add(pickFolder);
-        var pickFile = MakeButton("Escolher arquivo", 678, 66, 126, 34);
+        var pickFile = MakeButton("Escolher arquivo", 848, 76, 128, 44);
         pickFile.Click += PickFile_Click;
         _sendCard.Controls.Add(pickFile);
 
-        _sendCard.Controls.Add(MakeFieldLabel("Porta", 20, 116));
-        _port = MakeNumber(20, 140, 100, 32, 7777, 1024, 65535);
+        _sendCard.Controls.Add(MakeFieldLabel("Porta", 24, 138));
+        _port = MakeNumber(24, 164, 110, 34, 7777, 1024, 65535);
         _sendCard.Controls.Add(_port);
-
-        _sendCard.Controls.Add(MakeFieldLabel("Chunk", 140, 116));
-        _chunk = MakeNumber(140, 140, 100, 32, 32, 1, 255);
+        _sendCard.Controls.Add(MakeFieldLabel("Chunk (MB)", 150, 138));
+        _chunk = MakeNumber(150, 164, 110, 34, 32, 1, 255);
         _sendCard.Controls.Add(_chunk);
-
-        _sendCard.Controls.Add(MakeFieldLabel("Perfil de conexão", 260, 116));
-        _profile = MakeCombo(260, 140, 190, 32);
+        _sendCard.Controls.Add(MakeFieldLabel("Perfil de conexão", 286, 138));
+        _profile = MakeCombo(286, 164, 260, 34);
         _profile.Items.AddRange(new object[] { "LAN / Gigabit", "500 Mbps (recomendado)", "Internet instável" });
         _sendCard.Controls.Add(_profile);
-
         _hint = new Label
         {
             Text = "500 Mbps: ~56 min para 209 GB",
             Font = Design.Ui(9.5f),
-            ForeColor = Design.Accent2,
-            Location = new Point(470, 146),
-            Size = new Size(200, 26),
+            ForeColor = Design.Accent,
+            BackColor = Design.Panel,
+            TextAlign = ContentAlignment.MiddleRight,
+            Location = new Point(580, 162),
+            Size = new Size(210, 38),
         };
         _sendCard.Controls.Add(_hint);
-
-        _create = MakeButton("Criar convite e hospedar", 470, 190, 334, 38, true);
+        _create = MakeButton("Criar convite e hospedar", 646, 222, 330, 36, true);
         _create.Click += Create_Click;
         _sendCard.Controls.Add(_create);
         content.Controls.Add(_sendCard);
 
-        _codeCard = MakeCard(28, 380, 824, 88);
-        _codeCard.Controls.Add(MakeCardHead("Convite gerado", "Mande este código para a outra pessoa."));
-        _code = MakeInput(20, 46, 680, 32);
+        _codeCard = MakeCard(28, 422, 1000, 92);
+        _codeCard.Controls.Add(new Label
+        {
+            Text = "CONVITE GERADO",
+            Font = Design.Ui(9, FontStyle.Bold),
+            ForeColor = Design.Accent,
+            BackColor = Design.Panel,
+            Location = new Point(24, 12),
+            Size = new Size(220, 18),
+        });
+        _codeCard.Controls.Add(new Label
+        {
+            Text = "Mande este código para a outra pessoa.",
+            Font = Design.Ui(9.5f),
+            ForeColor = Design.Muted,
+            BackColor = Design.Panel,
+            Location = new Point(252, 12),
+            Size = new Size(500, 18),
+        });
+        _code = MakeInput(24, 42, 820, 38);
         _code.Font = Design.Mono(10);
         _codeCard.Controls.Add(_code);
-        _copyCode = MakeButton("Copiar", 710, 46, 94, 32);
+        _copyCode = MakeButton("Copiar", 856, 42, 120, 38);
         _copyCode.Click += (_, _) => TryCopy(_code.Text);
         _codeCard.Controls.Add(_copyCode);
         content.Controls.Add(_codeCard);
 
         // Recebimento
-        _recvCard = MakeCard(28, 118, 824, 250);
-        _recvCard.Controls.Add(MakeCardHead("Entrar com código", "Cole o FS-... recebido e escolha onde salvar."));
-        _recvCode = MakeInput(20, 66, 680, 34);
+        _recvCard = MakeCard(28, 140, 1000, 370);
+        _recvCard.Controls.Add(MakeCardHead("01", "Entrar com convite", "Cole o FS-... recebido e escolha onde salvar.", "DOWNLOAD", 1000));
+        _recvCode = MakeInput(24, 76, 760, 44);
         _recvCode.Font = Design.Mono(10);
         _recvCard.Controls.Add(_recvCode);
-        var paste = MakeButton("Colar", 710, 66, 94, 34);
+        var paste = MakeButton("Colar", 796, 76, 180, 44);
         paste.Click += Paste_Click;
         _recvCard.Controls.Add(paste);
 
-        _recvCard.Controls.Add(MakeFieldLabel("Salvar em", 20, 116));
-        _dest = MakeInput(20, 140, 520, 32);
+        _recvCard.Controls.Add(MakeFieldLabel("Salvar em", 24, 136));
+        _dest = MakeInput(24, 162, 620, 42);
         _recvCard.Controls.Add(_dest);
-        var pickDest = MakeButton("Escolher pasta", 550, 140, 120, 32);
+        var pickDest = MakeButton("Escolher pasta", 656, 162, 140, 42);
         pickDest.Click += PickDest_Click;
         _recvCard.Controls.Add(pickDest);
         _force = new DarkCheckBox
         {
             Text = "Sobrescrever",
             ForeColor = Design.Muted,
+            BackColor = Design.Panel,
             Font = Design.Ui(9.5f),
-            Location = new Point(680, 143),
-            Size = new Size(130, 26),
+            Location = new Point(812, 166),
+            Size = new Size(164, 34),
         };
         _recvCard.Controls.Add(_force);
 
-        _recvCard.Controls.Add(MakeFieldLabel("Conexões", 20, 190));
-        _workers = MakeNumber(20, 214, 100, 32, 12, 1, 32);
+        _recvCard.Controls.Add(MakeFieldLabel("Conexões", 24, 220));
+        _workers = MakeNumber(24, 244, 110, 34, 12, 1, 32);
         _recvCard.Controls.Add(_workers);
-        _recvCard.Controls.Add(MakeFieldLabel("Perfil", 140, 190));
-        _recvProfile = MakeCombo(140, 214, 190, 32);
+        _recvCard.Controls.Add(MakeFieldLabel("Perfil", 150, 220));
+        _recvProfile = MakeCombo(150, 244, 280, 34);
         _recvProfile.Items.AddRange(new object[] { "LAN / Gigabit", "500 Mbps (recomendado)", "Internet instável" });
         _recvCard.Controls.Add(_recvProfile);
-        _download = MakeButton("Baixar agora", 470, 190, 334, 56, true);
+        _download = MakeButton("Baixar agora", 570, 226, 406, 58, true);
         _download.Click += Download_Click;
         _recvCard.Controls.Add(_download);
+        _recvCard.Controls.Add(new Label
+        {
+            Text = "A conexão é direta com o host. Nada passa por servidores ou nuvem.",
+            Font = Design.Ui(9),
+            ForeColor = Design.Faint,
+            BackColor = Design.Panel,
+            Location = new Point(24, 312),
+            Size = new Size(952, 22),
+        });
         content.Controls.Add(_recvCard);
 
         // Amigos
-        _friendsCard = MakeCard(28, 118, 824, 462);
-        _friendsCard.Controls.Add(MakeCardHead("Seus contatos", "Pedidos e conexões diretas, sem servidor."));
-        _contacts = new ContactList { Location = new Point(20, 66), Size = new Size(500, 376) };
+        _friendsCard = MakeCard(28, 140, 1000, 470);
+        _friendsCard.Controls.Add(MakeCardHead("02", "Sua rede local", "Contatos por código/QR, sem servidor.", "P2P", 1000));
+        _contacts = new ContactList { Location = new Point(24, 72), Size = new Size(600, 372) };
         _friendsCard.Controls.Add(_contacts);
-
-        _makeFriendInvite = MakeButton("Gerar meu convite + QR", 540, 70, 264, 38, true);
+        _makeFriendInvite = MakeButton("Gerar meu convite + QR", 644, 76, 332, 44, true);
         _makeFriendInvite.Click += MakeFriendInvite_Click;
         _friendsCard.Controls.Add(_makeFriendInvite);
-        var sendToFriend = MakeButton("Enviar arquivos", 540, 118, 264, 38);
+        var sendToFriend = MakeButton("Enviar arquivos", 644, 132, 332, 44);
         sendToFriend.Click += SendToFriend_Click;
         _friendsCard.Controls.Add(sendToFriend);
-        var removeFriend = MakeButton("Remover contato", 540, 166, 264, 38);
+        var removeFriend = MakeButton("Remover contato", 644, 188, 332, 44);
         removeFriend.Click += RemoveFriend_Click;
         _friendsCard.Controls.Add(removeFriend);
-
         _friendStatus = new Label
         {
             Text = "Selecione um contato para enviar arquivos.",
             Font = Design.Ui(9.5f),
             ForeColor = Design.Muted,
-            Location = new Point(540, 224),
-            Size = new Size(264, 190),
+            BackColor = Design.Panel,
+            Location = new Point(644, 250),
+            Size = new Size(332, 174),
         };
         _friendsCard.Controls.Add(_friendStatus);
         content.Controls.Add(_friendsCard);
 
-        _addFriendCard = MakeCard(28, 594, 824, 96);
+        _addFriendCard = MakeCard(28, 622, 1000, 114);
         _addFriendCard.Controls.Add(new Label
         {
             Text = "ADICIONAR AMIGO",
             Font = Design.Ui(9, FontStyle.Bold),
-            ForeColor = Design.Accent2,
-            Location = new Point(20, 12),
+            ForeColor = Design.Accent,
+            BackColor = Design.Panel,
+            Location = new Point(24, 14),
             Size = new Size(300, 18),
         });
-        _friendCode = MakeInput(20, 38, 560, 38);
+        _friendCode = MakeInput(24, 42, 700, 46);
         _friendCode.Font = Design.Mono(9.5f);
         _addFriendCard.Controls.Add(_friendCode);
-        _addFriend = MakeButton("Enviar pedido", 590, 38, 214, 38, true);
+        _addFriend = MakeButton("Enviar pedido", 740, 42, 236, 46, true);
         _addFriend.Click += AddFriend_Click;
         _addFriendCard.Controls.Add(_addFriend);
         content.Controls.Add(_addFriendCard);
 
         // Perfil local
-        _profileCard = MakeCard(28, 118, 824, 440);
-        _profileCard.Controls.Add(MakeCardHead("Seu perfil local", "Salvo apenas neste PC. Serve para amizade e pedidos de conexão."));
+        _profileCard = MakeCard(28, 140, 1000, 500);
+        _profileCard.Controls.Add(MakeCardHead("03", "Identidade local", "Salva apenas neste PC. Serve para amizade e pedidos de conexão.", "PERFIL", 1000));
         _avatar = new AvatarCircle
         {
-            Location = new Point(28, 78),
-            Size = new Size(80, 80),
+            Location = new Point(28, 84),
+            Size = new Size(112, 112),
             BackColor = Design.ColorFromHex(_avatarColor),
             Text = Initials(_store.Profile.Nickname),
+            Font = Design.Ui(22, FontStyle.Bold),
         };
         _profileCard.Controls.Add(_avatar);
-
-        _profileCard.Controls.Add(MakeFieldLabel("Nickname", 132, 78));
-        _nickname = MakeInput(132, 100, 360, 36);
+        _profileCard.Controls.Add(MakeFieldLabel("Nickname", 164, 84));
+        _nickname = MakeInput(164, 110, 360, 44);
         _nickname.Text = _store.Profile.Nickname;
         _profileCard.Controls.Add(_nickname);
-
         _profileId = new Label
         {
             Text = "ID: " + _store.Profile.ShortId,
             Font = Design.Mono(10),
             ForeColor = Design.Accent2,
-            Location = new Point(132, 144),
-            Size = new Size(360, 24),
+            BackColor = Design.Panel,
+            Location = new Point(164, 164),
+            Size = new Size(360, 30),
         };
         _profileCard.Controls.Add(_profileId);
-
-        _profileCard.Controls.Add(MakeFieldLabel("Cor do avatar", 132, 182));
+        _profileCard.Controls.Add(MakeFieldLabel("Cor do avatar", 164, 212));
         for (var i = 0; i < AvatarPalette.Length; i++)
         {
             var color = AvatarPalette[i];
             var swatch = new RoundedButton
             {
                 Text = "",
-                Location = new Point(132 + i * 44, 206),
-                Size = new Size(36, 36),
+                Location = new Point(164 + i * 50, 244),
+                Size = new Size(40, 40),
                 Radius = 18,
                 Primary = string.Equals(color, _avatarColor, StringComparison.OrdinalIgnoreCase),
                 FillColor = Design.ColorFromHex(color),
@@ -433,70 +480,117 @@ internal sealed class MainForm : Form
             };
             _profileCard.Controls.Add(swatch);
         }
-
-        _saveProfile = MakeButton("Salvar perfil", 132, 262, 180, 38, true);
+        _saveProfile = MakeButton("Salvar perfil", 164, 316, 200, 44, true);
         _saveProfile.Click += SaveProfile_Click;
         _profileCard.Controls.Add(_saveProfile);
-        _profileInvite = MakeButton("Gerar convite de amizade", 326, 262, 240, 38);
+        _profileInvite = MakeButton("Gerar convite de amizade", 380, 316, 240, 44);
         _profileInvite.Click += MakeFriendInvite_Click;
         _profileCard.Controls.Add(_profileInvite);
-
         _profileStatus = new Label
         {
             Text = "Perfil criado localmente. Nenhuma senha ou conta é necessária.",
-            Font = Design.Ui(9.5f),
+            Font = Design.Ui(10),
             ForeColor = Design.Muted,
-            Location = new Point(28, 324),
-            Size = new Size(760, 44),
+            BackColor = Design.Panel,
+            Location = new Point(28, 400),
+            Size = new Size(944, 60),
         };
         _profileCard.Controls.Add(_profileStatus);
+
+        var privacy = new DesignPanel
+        {
+            Location = new Point(664, 84),
+            Size = new Size(308, 276),
+            Radius = 10,
+            AccentBar = true,
+            BackColor = Design.Panel2,
+        };
+        privacy.Controls.Add(new Label
+        {
+            Text = "PRIVACIDADE",
+            Font = Design.Ui(9.5f, FontStyle.Bold),
+            ForeColor = Design.Accent,
+            BackColor = Design.Panel2,
+            Location = new Point(18, 20),
+            Size = new Size(260, 20),
+        });
+        privacy.Controls.Add(new Label
+        {
+            Text = "Nada é sincronizado.\nNenhum arquivo é hospedado.\nNenhuma conta é criada.",
+            Font = Design.Ui(10),
+            ForeColor = Design.Text,
+            BackColor = Design.Panel2,
+            Location = new Point(18, 52),
+            Size = new Size(260, 74),
+        });
+        privacy.Controls.Add(new Label
+        {
+            Text = "Seu ID e seu convite FSF-... são a única forma de outra pessoa te encontrar.",
+            Font = Design.Ui(9),
+            ForeColor = Design.Muted,
+            BackColor = Design.Panel2,
+            Location = new Point(18, 142),
+            Size = new Size(260, 72),
+        });
+        privacy.Controls.Add(new Label
+        {
+            Text = "LOCAL / E2E",
+            Font = Design.Mono(9, FontStyle.Bold),
+            ForeColor = Design.Accent2,
+            BackColor = Design.Panel2,
+            Location = new Point(18, 234),
+            Size = new Size(260, 22),
+        });
+        _profileCard.Controls.Add(privacy);
         content.Controls.Add(_profileCard);
 
         // Atualizações
-        _updateCard = MakeCard(28, 118, 824, 250);
-        _updateCard.Controls.Add(MakeCardHead("Atualizações automáticas", "Build e release gerados no GitHub."));
+        _updateCard = MakeCard(28, 140, 1000, 330);
+        _updateCard.Controls.Add(MakeCardHead("04", "Atualizações automáticas", "Build e release gerados no GitHub.", "GITHUB", 1000));
         _updateVersion = new Label
         {
             Text = "Versão instalada: v" + UpdateService.CurrentVersion,
-            Font = Design.Ui(12, FontStyle.Bold),
+            Font = Design.Ui(16, FontStyle.Bold),
             ForeColor = Design.TextStrong,
-            Location = new Point(20, 64),
-            Size = new Size(400, 24),
+            BackColor = Design.Panel,
+            Location = new Point(24, 74),
+            Size = new Size(500, 32),
         };
         _updateCard.Controls.Add(_updateVersion);
         _updateStatus = new Label
         {
             Text = "Verificando atualizações...",
-            Font = Design.Ui(10),
+            Font = Design.Ui(10.5f),
             ForeColor = Design.Muted,
-            Location = new Point(20, 92),
-            Size = new Size(780, 22),
+            BackColor = Design.Panel,
+            Location = new Point(24, 112),
+            Size = new Size(940, 26),
         };
         _updateCard.Controls.Add(_updateStatus);
-        _notes = new TextBox
+        _notes = new DarkInput
         {
-            Location = new Point(20, 122),
-            Size = new Size(784, 60),
+            Location = new Point(24, 148),
+            Size = new Size(952, 104),
             BackColor = Design.Bg,
             ForeColor = Design.Muted,
-            BorderStyle = BorderStyle.FixedSingle,
             Font = Design.Ui(9.5f),
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
         };
         _updateCard.Controls.Add(_notes);
-        _checkUpdate = MakeButton("Verificar agora", 20, 194, 180, 34);
+        _checkUpdate = MakeButton("Verificar agora", 24, 268, 200, 38);
         _checkUpdate.Click += (_, _) => _ = CheckUpdatesAsync(false);
         _updateCard.Controls.Add(_checkUpdate);
-        _installUpdate = MakeButton("Instalar atualização", 210, 194, 180, 34, true);
+        _installUpdate = MakeButton("Instalar atualização", 238, 268, 220, 38, true);
         _installUpdate.Click += (_, _) => InstallPending_Click();
         _updateCard.Controls.Add(_installUpdate);
         var releaseLink = new LinkLabel
         {
             Text = "Ver releases no GitHub",
-            Location = new Point(410, 203),
-            Size = new Size(180, 22),
+            Location = new Point(482, 277),
+            Size = new Size(220, 24),
+            BackColor = Design.Panel,
             LinkColor = Design.Accent2,
             ActiveLinkColor = Design.Warn,
             VisitedLinkColor = Design.Accent2,
@@ -505,41 +599,65 @@ internal sealed class MainForm : Form
         _updateCard.Controls.Add(releaseLink);
         content.Controls.Add(_updateCard);
 
+        _flowCard = new DesignPanel
+        {
+            Location = new Point(28, 490),
+            Size = new Size(1000, 216),
+            Radius = Design.Radius,
+            AccentBar = true,
+            BackColor = Design.Panel,
+        };
+        _flowCard.Controls.Add(new Label
+        {
+            Text = "COMO FUNCIONA",
+            Font = Design.Ui(9.5f, FontStyle.Bold),
+            ForeColor = Design.Accent,
+            BackColor = Design.Panel,
+            Location = new Point(24, 22),
+            Size = new Size(300, 20),
+        });
+        _flowCard.Controls.Add(MakeFlowStep("01", "Escolha a origem", "Pasta ou arquivo que está no seu PC.", 24));
+        _flowCard.Controls.Add(MakeFlowStep("02", "Gere o convite", "Código FS-... ou amigo FSF-... por QR.", 348));
+        _flowCard.Controls.Add(MakeFlowStep("03", "Autorize e envie", "O destinatário aceita antes de qualquer conexão.", 672));
+        content.Controls.Add(_flowCard);
+
         // Progresso
-        _progressCard = MakeCard(28, 486, 824, 210);
+        _progressCard = MakeCard(28, 528, 1000, 208);
         _file = new Label
         {
             Text = "—",
-            Font = Design.Ui(13, FontStyle.Bold),
+            Font = Design.Ui(14, FontStyle.Bold),
             ForeColor = Design.TextStrong,
-            Location = new Point(20, 16),
-            Size = new Size(780, 26),
+            BackColor = Design.Panel,
+            Location = new Point(24, 16),
+            Size = new Size(952, 28),
         };
         _progressCard.Controls.Add(_file);
-        _progressTrack = new MeterHost { Location = new Point(20, 54), Size = new Size(784, 10) };
+        _progressTrack = new MeterHost { Location = new Point(24, 54), Size = new Size(952, 12) };
         _progressFill = new GradientPanel
         {
             Location = Point.Empty,
-            Size = new Size(0, 10),
+            Size = new Size(0, 12),
             Color1 = Design.Accent,
             Color2 = Design.Accent2,
         };
         _progressTrack.Controls.Add(_progressFill);
         _progressCard.Controls.Add(_progressTrack);
 
-        _percent = MakeStat(_progressCard, 20, 80, "0%", "Progresso");
-        _done = MakeStat(_progressCard, 200, 80, "—", "Transferido");
-        _speed = MakeStat(_progressCard, 380, 80, "—", "Velocidade");
-        _eta = MakeStat(_progressCard, 560, 80, "—", "ETA");
-        _conns = MakeStat(_progressCard, 740, 80, "0", "Conexões", 64);
+        _percent = MakeStat(_progressCard, 24, 84, "0%", "Progresso", 170);
+        _done = MakeStat(_progressCard, 214, 84, "—", "Transferido", 220);
+        _speed = MakeStat(_progressCard, 454, 84, "—", "Velocidade", 180);
+        _eta = MakeStat(_progressCard, 654, 84, "—", "ETA", 150);
+        _conns = MakeStat(_progressCard, 824, 84, "0", "Conexões", 140);
 
         _status = new Label
         {
             Text = "Pronto.",
             Font = Design.Ui(10.5f),
             ForeColor = Design.Muted,
-            Location = new Point(20, 142),
-            Size = new Size(780, 24),
+            BackColor = Design.Panel,
+            Location = new Point(24, 140),
+            Size = new Size(952, 24),
         };
         _progressCard.Controls.Add(_status);
         _progressCard.Controls.Add(new Label
@@ -547,8 +665,9 @@ internal sealed class MainForm : Form
             Text = "Dica: mantenha o app aberto enquanto a transferência estiver ativa.",
             Font = Design.Ui(9),
             ForeColor = Design.Faint,
-            Location = new Point(20, 180),
-            Size = new Size(780, 20),
+            BackColor = Design.Panel,
+            Location = new Point(24, 176),
+            Size = new Size(952, 20),
         });
         content.Controls.Add(_progressCard);
 
@@ -585,11 +704,11 @@ internal sealed class MainForm : Form
 
         (_eyebrow.Text, _heading.Text, _subtitle.Text) = index switch
         {
-            0 => ("TRANSFERÊNCIA DE ARQUIVOS", "Compartilhe sua pasta", "Gere um convite e deixe a outra pessoa baixar usando o seu upload."),
-            1 => ("TRANSFERÊNCIA DE ARQUIVOS", "Baixe com segurança", "Cole o FS-... recebido e escolha onde salvar."),
-            2 => ("REDE PONTO A PONTO", "Seus amigos", "Adicione contatos por código/QR e peça autorização para enviar arquivos."),
-            3 => ("PERFIL LOCAL", "Seu perfil", "Nickname, avatar e ID ficam salvos somente neste PC."),
-            _ => ("SISTEMA", "Atualizações", "Build e release automáticos hospedados no GitHub."),
+            0 => ("01 / TRANSFERÊNCIA DE ARQUIVOS", "Compartilhe sua pasta", "Gere um convite e deixe a outra pessoa baixar usando o seu upload."),
+            1 => ("02 / TRANSFERÊNCIA DE ARQUIVOS", "Baixe com segurança", "Cole o FS-... recebido e escolha onde salvar."),
+            2 => ("03 / REDE PONTO A PONTO", "Seus amigos", "Adicione contatos por código/QR e peça autorização para enviar arquivos."),
+            3 => ("04 / PERFIL LOCAL", "Seu perfil", "Nickname, avatar e ID ficam salvos somente neste PC."),
+            _ => ("05 / SISTEMA", "Atualizações", "Build e release automáticos hospedados no GitHub."),
         };
 
         _sendCard.Visible = index == 0;
@@ -599,6 +718,7 @@ internal sealed class MainForm : Form
         _addFriendCard.Visible = index == 2;
         _profileCard.Visible = index == 3;
         _updateCard.Visible = index == 4;
+        _flowCard.Visible = index == 4;
         _progressCard.Visible = index is 0 or 1;
     }
 
@@ -1231,19 +1351,21 @@ internal sealed class MainForm : Form
     private static Label MakeEyebrow(string text, int x, int y) => new()
     {
         Text = text,
-        Font = Design.Ui(9, FontStyle.Bold),
-        ForeColor = Design.Accent2,
+        Font = Design.Ui(9.5f, FontStyle.Bold),
+        ForeColor = Design.Accent,
+        BackColor = Design.Bg,
         Location = new Point(x, y),
-        Size = new Size(560, 18),
+        Size = new Size(700, 20),
     };
 
     private static Label MakeHeading(string text, int x, int y) => new()
     {
         Text = text,
-        Font = Design.Ui(21, FontStyle.Bold),
+        Font = Design.Ui(25, FontStyle.Bold),
         ForeColor = Design.TextStrong,
+        BackColor = Design.Bg,
         Location = new Point(x, y),
-        Size = new Size(580, 32),
+        Size = new Size(720, 40),
     };
 
     private static Label MakeSection(string text, int y) => new()
@@ -1251,15 +1373,18 @@ internal sealed class MainForm : Form
         Text = text,
         Font = Design.Ui(9, FontStyle.Bold),
         ForeColor = Design.Faint,
-        Location = new Point(24, y),
-        Size = new Size(200, 20),
+        BackColor = Design.BgSoft,
+        Location = new Point(20, y),
+        Size = new Size(190, 20),
     };
 
-    private static NavButton MakeNav(string text, int y, bool active) => new()
+    private static NavButton MakeNav(string text, string index, NavGlyph glyph, int y, bool active) => new()
     {
         Text = text,
-        Location = new Point(16, y),
-        Size = new Size(208, 42),
+        Index = index,
+        Glyph = glyph,
+        Location = new Point(14, y),
+        Size = new Size(196, 54),
         Active = active,
     };
 
@@ -1267,10 +1392,10 @@ internal sealed class MainForm : Form
     {
         Text = text,
         Location = new Point(x, 0),
-        Size = new Size(46, 52),
+        Size = new Size(46, 60),
         BackColor = Design.BgSoft,
         ForeColor = Design.Muted,
-        Font = Design.Ui(16),
+        Font = Design.Ui(18),
     };
 
     private static DesignPanel MakeCard(int x, int y, int w, int h) => new()
@@ -1278,54 +1403,38 @@ internal sealed class MainForm : Form
         Location = new Point(x, y),
         Size = new Size(w, h),
         Radius = Design.Radius,
+        AccentBar = true,
         BackColor = Design.Panel,
     };
 
-    private static HeaderPanel MakeCardHead(string title, string subtitle)
+    private static CardHead MakeCardHead(string index, string title, string subtitle, string meta, int width) => new()
     {
-        var head = new HeaderPanel
-        {
-            Location = new Point(0, 0),
-            Size = new Size(820, 58),
-            BackColor = Color.Transparent,
-        };
-        head.Controls.Add(new Label
-        {
-            Text = title,
-            Font = Design.Ui(13, FontStyle.Bold),
-            ForeColor = Design.TextStrong,
-            Location = new Point(20, 12),
-            Size = new Size(500, 22),
-        });
-        head.Controls.Add(new Label
-        {
-            Text = subtitle,
-            Font = Design.Ui(9.5f),
-            ForeColor = Design.Muted,
-            Location = new Point(20, 34),
-            Size = new Size(600, 18),
-        });
-        return head;
-    }
+        Location = Point.Empty,
+        Size = new Size(width, 58),
+        Index = index,
+        Title = title,
+        Subtitle = subtitle,
+        Meta = meta,
+        BackColor = Design.Panel,
+    };
 
     private static Label MakeFieldLabel(string text, int x, int y) => new()
     {
         Text = text,
         Font = Design.Ui(9.5f, FontStyle.Bold),
-        ForeColor = Design.Muted,
+        ForeColor = Design.Faint,
+        BackColor = Design.Panel,
         Location = new Point(x, y),
-        Size = new Size(160, 20),
+        Size = new Size(170, 20),
     };
 
-    private static TextBox MakeInput(int x, int y, int w, int h) => new()
+    private static TextBox MakeInput(int x, int y, int w, int h) => new DarkInput
     {
         Location = new Point(x, y),
         Size = new Size(w, h),
         BackColor = Design.Bg,
         ForeColor = Design.Text,
-        BorderStyle = BorderStyle.FixedSingle,
         Font = Design.Ui(10),
-        Padding = new Padding(6, 6, 6, 6),
     };
 
     private static DarkNumberBox MakeNumber(int x, int y, int w, int h, int value, int min, int max) => new()
@@ -1358,22 +1467,64 @@ internal sealed class MainForm : Form
         Radius = Design.RadiusSm,
     };
 
+    private static DesignPanel MakeFlowStep(string index, string title, string body, int x)
+    {
+        var card = new DesignPanel
+        {
+            Location = new Point(x, 58),
+            Size = new Size(300, 128),
+            Radius = 10,
+            AccentBar = true,
+            BackColor = Design.Panel2,
+        };
+        card.Controls.Add(new Label
+        {
+            Text = index,
+            Font = Design.Mono(11, FontStyle.Bold),
+            ForeColor = Design.Accent,
+            BackColor = Design.Panel2,
+            Location = new Point(18, 18),
+            Size = new Size(40, 24),
+        });
+        card.Controls.Add(new Label
+        {
+            Text = title,
+            Font = Design.Ui(12, FontStyle.Bold),
+            ForeColor = Design.TextStrong,
+            BackColor = Design.Panel2,
+            Location = new Point(18, 48),
+            Size = new Size(260, 24),
+        });
+        card.Controls.Add(new Label
+        {
+            Text = body,
+            Font = Design.Ui(9.5f),
+            ForeColor = Design.Muted,
+            BackColor = Design.Panel2,
+            Location = new Point(18, 76),
+            Size = new Size(260, 40),
+        });
+        return card;
+    }
+
     private static Label MakeStat(Control parent, int x, int y, string value, string caption, int width = 180)
     {
         var v = new Label
         {
             Text = value,
             ForeColor = Design.TextStrong,
-            Font = Design.Ui(14, FontStyle.Bold),
+            Font = Design.Ui(15, FontStyle.Bold),
+            BackColor = Design.Panel,
             Location = new Point(x, y),
-            Size = new Size(width, 24),
+            Size = new Size(width, 26),
         };
         var c = new Label
         {
             Text = caption,
-            ForeColor = Design.Muted,
-            Font = Design.Ui(9),
-            Location = new Point(x, y + 26),
+            ForeColor = Design.Faint,
+            Font = Design.Ui(9, FontStyle.Bold),
+            BackColor = Design.Panel,
+            Location = new Point(x, y + 28),
             Size = new Size(width, 18),
         };
         parent.Controls.Add(v);

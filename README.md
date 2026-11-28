@@ -12,7 +12,7 @@ Tem um app Windows **self-contained** em:
 D:\sistema\Users\night\Documents\Projeto Padrão\fastsend\FastSend.exe
 ```
 
-Não precisa de Node, npm nem .NET instalado. Dê duplo clique e use a janela. O visual segue o **design system do Nexus Optimizer** (projeto local do mesmo autor): sidebar escura, marca em gradiente indigo/ciano, cards com borda sutil, chips de status e barra de progresso em gradiente.
+Não precisa de Node, npm nem .NET instalado. Dê duplo clique e use a janela. A interface foi **refeita do zero**: barra superior própria, navegação lateral com ícones e numeração, cards com linha de acento verde-sinal, tipografia técnica, grid sutil e diálogos no mesmo tema.
 
 - **Criar convite** → escolha a **pasta** (ou arquivo) → clique em *Criar convite*. O código é gerado e copiado automaticamente.
 - **Entrar com código** → cole o `FS-...`, escolha a pasta de destino → *Baixar agora*.
@@ -41,6 +41,8 @@ Release v0.2.0            → workflow concluído, perfil local, amigos, QR e au
 Auto-install              → cópia v0.1.2 baixou v0.2.0, substituiu o exe e relançou sozinha.
 Release v0.2.1            → interface 100% escura: combo, spinner, checkbox e diálogos próprios.
 Auto-install              → cópia v0.2.0 baixou v0.2.1, substituiu o exe e relançou sozinha.
+Release v0.2.2            → interface refeita: novo shell, navegação, cards, tipografia e paleta.
+Auto-install              → cópia v0.2.1 baixou v0.2.2, substituiu o exe e relançou sozinha.
 ```
 
 ### Perfil de conexão
@@ -74,7 +76,7 @@ FastSend.exe --friend-selftest → OK: amizade, autorização e convite de arqui
 Para gerar de novo o .exe depois de alterar o código:
 
 ```bat
-dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.2.1 -o dist
+dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.2.2 -o dist
 ```
 
 ## Novidade: convite por código

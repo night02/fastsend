@@ -26,6 +26,12 @@ internal sealed class DesignPanel : Panel
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Border { get; set; } = true;
 
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool AccentBar { get; set; }
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color AccentColor { get; set; } = Design.Accent;
+
     public DesignPanel()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
@@ -38,6 +44,8 @@ internal sealed class DesignPanel : Panel
     protected override void OnPaint(PaintEventArgs e)
     {
         if (Width <= 0 || Height <= 0) return;
+        using var canvas = new SolidBrush(Design.Bg);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
         using var path = UiShapes.RoundedRect(rect, Radius);
@@ -50,10 +58,16 @@ internal sealed class DesignPanel : Panel
             e.Graphics.DrawPath(pen, path);
         }
 
-        using var shine = new Pen(Color.FromArgb(18, 255, 255, 255));
+        using var shine = new Pen(Color.FromArgb(14, 255, 255, 255));
         var top = new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2);
         using var topPath = UiShapes.RoundedRect(top, Math.Max(1, Radius - 1));
         e.Graphics.DrawPath(shine, topPath);
+
+        if (AccentBar)
+        {
+            using var accent = new SolidBrush(AccentColor);
+            e.Graphics.FillRectangle(accent, rect.X + 14, rect.Y, 46, 3);
+        }
     }
 }
 
@@ -73,21 +87,12 @@ internal sealed class ContentHost : Panel
         using var baseBrush = new SolidBrush(Design.Bg);
         e.Graphics.FillRectangle(baseBrush, ClientRectangle);
 
-        // Dois brilhos radiais suaves, como no .app do Nexus.
-        DrawGlow(e.Graphics, new Rectangle(Width - 380, -180, 620, 620), Color.FromArgb(22, 99, 102, 241));
-        DrawGlow(e.Graphics, new Rectangle(-220, Height - 280, 560, 560), Color.FromArgb(14, 34, 211, 238));
-    }
+        using var grid = new Pen(Color.FromArgb(8, 255, 255, 255));
+        for (var x = 28; x < Width; x += 32) e.Graphics.DrawLine(grid, x, 0, x, Height);
+        for (var y = 28; y < Height; y += 32) e.Graphics.DrawLine(grid, 0, y, Width, y);
 
-    private static void DrawGlow(Graphics g, Rectangle rect, Color color)
-    {
-        using var path = new GraphicsPath();
-        path.AddEllipse(rect);
-        using var brush = new PathGradientBrush(path)
-        {
-            CenterColor = color,
-            SurroundColors = new[] { Color.Transparent },
-        };
-        g.FillPath(brush, path);
+        using var edge = new Pen(Design.Border);
+        e.Graphics.DrawLine(edge, 0, 0, 0, Height);
     }
 }
 
@@ -104,14 +109,12 @@ internal sealed class SidebarHost : Panel
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        using var brush = new LinearGradientBrush(
-            ClientRectangle,
-            Design.BgSoft,
-            Design.Bg,
-            LinearGradientMode.Vertical);
+        using var brush = new SolidBrush(Design.BgSoft);
         e.Graphics.FillRectangle(brush, ClientRectangle);
         using var pen = new Pen(Design.Border);
         e.Graphics.DrawLine(pen, Width - 1, 0, Width - 1, Height - 1);
+        using var accent = new SolidBrush(Design.Accent);
+        e.Graphics.FillRectangle(accent, Width - 2, 0, 2, 64);
     }
 }
 
@@ -128,23 +131,33 @@ internal sealed class BrandMark : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        using var canvas = new SolidBrush(Design.BgSoft);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
         using var path = UiShapes.RoundedRect(rect, 11);
         using var brush = new LinearGradientBrush(
-            rect, Design.Accent, Design.Accent2, LinearGradientMode.ForwardDiagonal);
+            rect, Design.Accent, Design.AccentDeep, LinearGradientMode.ForwardDiagonal);
         e.Graphics.FillPath(brush, path);
 
         using var font = Design.Ui(18, FontStyle.Bold);
-        TextRenderer.DrawText(e.Graphics, "F", font, rect, Color.White,
+        TextRenderer.DrawText(e.Graphics, "F", font, rect, Design.OnAccent,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 }
+
+internal enum NavGlyph { Send, Receive, Friends, Profile, Update }
 
 internal sealed class NavButton : Button
 {
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Active { get; set; }
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string Index { get; set; } = "";
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public NavGlyph Glyph { get; set; }
 
     public NavButton()
     {
@@ -152,11 +165,10 @@ internal sealed class NavButton : Button
                  ControlStyles.OptimizedDoubleBuffer, true);
         FlatStyle = FlatStyle.Flat;
         FlatAppearance.BorderSize = 0;
-        BackColor = Color.Transparent;
+        BackColor = Design.BgSoft;
         ForeColor = Design.Muted;
-        Font = Design.Ui(11, FontStyle.Bold);
+        Font = Design.Ui(11.5f, FontStyle.Bold);
         TextAlign = ContentAlignment.MiddleLeft;
-        Padding = new Padding(16, 0, 8, 0);
         Cursor = Cursors.Hand;
     }
 
@@ -164,31 +176,88 @@ internal sealed class NavButton : Button
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        using var canvas = new SolidBrush(Design.BgSoft);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+        var hover = ClientRectangle.Contains(PointToClient(MousePosition)) && Enabled;
 
+        using var path = UiShapes.RoundedRect(rect, 9);
         if (Active)
         {
-            using var path = UiShapes.RoundedRect(rect, 10);
-            using var brush = new LinearGradientBrush(
-                rect, Color.FromArgb(24, 99, 102, 241), Color.FromArgb(8, 34, 211, 238),
-                LinearGradientMode.Horizontal);
-            e.Graphics.FillPath(brush, path);
-            using var border = new Pen(Color.FromArgb(70, 99, 102, 241));
+            using var fill = new SolidBrush(Design.Panel2);
+            e.Graphics.FillPath(fill, path);
+            using var border = new Pen(Color.FromArgb(70, 200, 255, 61));
             e.Graphics.DrawPath(border, path);
             using var bar = new SolidBrush(Design.Accent);
-            e.Graphics.FillRectangle(bar, 0, 6, 3, Height - 12);
+            e.Graphics.FillRectangle(bar, 0, 8, 3, Height - 16);
         }
-        else if (ClientRectangle.Contains(PointToClient(MousePosition)) && Enabled)
+        else if (hover)
         {
-            using var path = UiShapes.RoundedRect(rect, 10);
-            using var brush = new SolidBrush(Design.Panel);
-            e.Graphics.FillPath(brush, path);
+            using var fill = new SolidBrush(Design.Panel);
+            e.Graphics.FillPath(fill, path);
         }
 
-        var fore = Active ? Design.TextStrong : (Enabled ? Design.Muted : Design.Faint);
-        TextRenderer.DrawText(e.Graphics, Text, Font, rect, fore,
+        var fore = !Enabled ? Design.Faint : Active ? Design.TextStrong : Design.Muted;
+        var iconColor = !Enabled ? Design.Faint : Active ? Design.Accent : Design.Faint;
+        var iconBox = new Rectangle(15, (Height - 26) / 2, 26, 26);
+        DrawGlyph(e.Graphics, iconBox, iconColor);
+
+        TextRenderer.DrawText(e.Graphics, Text, Font,
+            new Rectangle(52, 0, Width - 58, Height), fore,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+
+        if (Index.Length > 0)
+        {
+            TextRenderer.DrawText(e.Graphics, Index, Design.Mono(8, FontStyle.Bold),
+                new Rectangle(Width - 34, 0, 26, Height),
+                Active ? Design.Accent : Design.Faint,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPadding);
+        }
+    }
+
+    private void DrawGlyph(Graphics g, Rectangle box, Color color)
+    {
+        var cx = box.X + box.Width / 2;
+        var cy = box.Y + box.Height / 2;
+        using var pen = new Pen(color, 2f);
+
+        switch (Glyph)
+        {
+            case NavGlyph.Send:
+                g.DrawLines(pen, new[]
+                {
+                    new Point(cx - 7, cy + 7), new Point(cx + 7, cy - 7),
+                    new Point(cx + 7, cy - 7), new Point(cx + 1, cy - 7),
+                    new Point(cx + 7, cy - 7), new Point(cx + 7, cy - 1),
+                });
+                break;
+            case NavGlyph.Receive:
+                g.DrawLines(pen, new[]
+                {
+                    new Point(cx + 7, cy - 7), new Point(cx - 7, cy + 7),
+                    new Point(cx - 7, cy + 7), new Point(cx - 1, cy + 7),
+                    new Point(cx - 7, cy + 7), new Point(cx - 7, cy + 1),
+                });
+                break;
+            case NavGlyph.Friends:
+                g.DrawEllipse(pen, cx - 10, cy - 7, 10, 10);
+                g.DrawEllipse(pen, cx + 1, cy - 7, 10, 10);
+                g.DrawArc(pen, cx - 13, cy + 1, 26, 14, 190, 160);
+                break;
+            case NavGlyph.Profile:
+                g.DrawEllipse(pen, cx - 7, cy - 9, 14, 14);
+                g.DrawArc(pen, cx - 11, cy - 2, 22, 22, 15, 150);
+                break;
+            case NavGlyph.Update:
+                g.DrawArc(pen, cx - 9, cy - 9, 18, 18, 35, 285);
+                g.DrawLines(pen, new[]
+                {
+                    new Point(cx + 9, cy - 8), new Point(cx + 9, cy - 1),
+                    new Point(cx + 2, cy - 1),
+                });
+                break;
+        }
     }
 }
 
@@ -196,6 +265,9 @@ internal sealed class StatusChip : Control
 {
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Color DotColor { get; set; } = Design.Accent2;
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color CanvasColor { get; set; } = Design.Bg;
 
     public StatusChip()
     {
@@ -211,20 +283,22 @@ internal sealed class StatusChip : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        using var canvas = new SolidBrush(CanvasColor);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-        using var path = UiShapes.RoundedRect(rect, 8);
+        using var path = UiShapes.RoundedRect(rect, 6);
         using var brush = new SolidBrush(BackColor);
         e.Graphics.FillPath(brush, path);
         using var pen = new Pen(Design.Border);
         e.Graphics.DrawPath(pen, path);
 
         using var dot = new SolidBrush(DotColor);
-        e.Graphics.FillEllipse(dot, 10, Height / 2 - 4, 8, 8);
+        e.Graphics.FillRectangle(dot, 9, Height / 2 - 3, 6, 6);
 
         TextRenderer.DrawText(e.Graphics, Text, Font,
-            new Rectangle(25, 0, Width - 30, Height), ForeColor,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+            new Rectangle(22, 0, Width - 27, Height), ForeColor,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
     }
 }
 
@@ -247,6 +321,8 @@ internal sealed class GradientPanel : Panel
     protected override void OnPaint(PaintEventArgs e)
     {
         if (Width <= 0 || Height <= 0) return;
+        using var canvas = new SolidBrush(Design.Panel3);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var brush = new LinearGradientBrush(ClientRectangle, Color1, Color2, LinearGradientMode.Horizontal);
         using var path = UiShapes.RoundedRect(ClientRectangle, Math.Min(9, Height / 2));
@@ -267,6 +343,8 @@ internal sealed class MeterHost : Panel
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        using var canvas = new SolidBrush(Design.Panel);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = UiShapes.RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1), 7);
         using var brush = new SolidBrush(BackColor);
@@ -299,6 +377,8 @@ internal sealed class RoundedButton : Button
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        using var canvas = new SolidBrush(Design.Panel);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
         using var path = UiShapes.RoundedRect(rect, Radius);
@@ -312,21 +392,23 @@ internal sealed class RoundedButton : Button
             return;
         }
 
+        var hover = ClientRectangle.Contains(PointToClient(MousePosition)) && Enabled;
         if (Primary)
         {
-            using var brush = new LinearGradientBrush(rect, Design.Accent, Design.AccentDeep,
-                LinearGradientMode.ForwardDiagonal);
+            using var brush = new LinearGradientBrush(rect,
+                hover ? Color.FromArgb(220, 255, 92) : Design.Accent,
+                Design.AccentDeep, LinearGradientMode.ForwardDiagonal);
             e.Graphics.FillPath(brush, path);
         }
         else
         {
-            using var brush = new SolidBrush(FillColor ?? Design.Panel2);
+            using var brush = new SolidBrush(hover ? Design.Panel3 : FillColor ?? Design.Panel2);
             e.Graphics.FillPath(brush, path);
             using var pen = new Pen(Design.Border);
             e.Graphics.DrawPath(pen, path);
         }
 
-        var fore = Primary ? Color.White : Design.Text;
+        var fore = Primary ? Design.OnAccent : Design.Text;
         TextRenderer.DrawText(e.Graphics, Text, Font, rect, fore,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
@@ -349,6 +431,8 @@ internal sealed class AvatarCircle : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        using var canvas = new SolidBrush(Design.Panel);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(1, 1, Width - 2, Height - 2);
         using var path = new GraphicsPath();
@@ -388,11 +472,11 @@ internal sealed class ContactList : ListBox
 
         if ((e.State & DrawItemState.Selected) != 0)
         {
-            using var selected = new LinearGradientBrush(row,
-                Color.FromArgb(40, 99, 102, 241), Color.FromArgb(18, 34, 211, 238),
-                LinearGradientMode.Horizontal);
+            using var selected = new SolidBrush(Design.Panel2);
             using var path = UiShapes.RoundedRect(row, 10);
             g.FillPath(selected, path);
+            using var marker = new SolidBrush(Design.Accent);
+            g.FillRectangle(marker, row.X, row.Y + 8, 3, row.Height - 16);
         }
 
         var color = Design.ColorFromHex(contact.AvatarColor);
@@ -424,21 +508,110 @@ internal sealed class ContactList : ListBox
     }
 }
 
-/// <summary>
-/// Painel transparente sem o fundo branco que o Panel nativo herda quando o pai
-/// é desenhado por UserPaint. Usado apenas como agrupador de labels.
-/// </summary>
-internal sealed class HeaderPanel : Control
+internal sealed class TopBar : Panel
 {
-    public HeaderPanel()
+    public TopBar()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
-                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
-        BackColor = Color.Transparent;
+                 ControlStyles.OptimizedDoubleBuffer, true);
+        BackColor = Design.BgSoft;
     }
 
     protected override void OnPaintBackground(PaintEventArgs e) { }
-    protected override void OnPaint(PaintEventArgs e) { }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        using var fill = new SolidBrush(Design.BgSoft);
+        e.Graphics.FillRectangle(fill, ClientRectangle);
+        using var line = new Pen(Design.Border);
+        e.Graphics.DrawLine(line, 0, Height - 1, Width, Height - 1);
+        using var accent = new SolidBrush(Design.Accent);
+        e.Graphics.FillRectangle(accent, 0, Height - 2, 224, 2);
+    }
+}
+
+internal sealed class CardHead : Control
+{
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string Index { get; set; } = "";
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string Title { get; set; } = "";
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string Subtitle { get; set; } = "";
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string Meta { get; set; } = "";
+
+    public CardHead()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                 ControlStyles.OptimizedDoubleBuffer, true);
+        BackColor = Design.Panel;
+        ForeColor = Design.Text;
+        Font = Design.Ui(12.5f, FontStyle.Bold);
+        Size = new Size(600, 58);
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e) { }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        using var canvas = new SolidBrush(BackColor);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
+        if (Index.Length > 0)
+        {
+            var badge = new Rectangle(20, 13, 30, 30);
+            using var path = UiShapes.RoundedRect(badge, 7);
+            using var fill = new SolidBrush(Design.Accent);
+            e.Graphics.FillPath(fill, path);
+            TextRenderer.DrawText(e.Graphics, Index, Design.Ui(9.5f, FontStyle.Bold), badge,
+                Design.OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+
+        var textX = Index.Length > 0 ? 60 : 20;
+        var titleWidth = Math.Max(80, Width - textX - 180);
+        TextRenderer.DrawText(e.Graphics, Title, Font,
+            new Rectangle(textX, 9, titleWidth, 22), Design.TextStrong,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(e.Graphics, Subtitle, Design.Ui(9.5f),
+            new Rectangle(textX, 31, titleWidth, 18), Design.Muted,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+
+        if (Meta.Length > 0)
+        {
+            TextRenderer.DrawText(e.Graphics, Meta, Design.Mono(9, FontStyle.Bold),
+                new Rectangle(Width - 180, 17, 160, 24), Design.Accent,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        }
+    }
+}
+
+internal sealed class DarkInput : TextBox
+{
+    public DarkInput()
+    {
+        BorderStyle = BorderStyle.None;
+        BackColor = Design.Bg;
+        ForeColor = Design.Text;
+        Font = Design.Ui(10);
+        Padding = new Padding(10, 8, 10, 8);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg != 0x000F || Width <= 0 || Height <= 0) return; // WM_PAINT
+        using var g = Graphics.FromHwnd(Handle);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+        using var path = UiShapes.RoundedRect(rect, Design.RadiusSm);
+        using var pen = new Pen(!Enabled ? Design.Faint : Focused ? Design.Accent : Design.Border, 1.2f);
+        g.DrawPath(pen, path);
+    }
 }
 
 internal sealed class WindowButton : Control
@@ -492,9 +665,8 @@ internal sealed class DarkCheckBox : Control
     public DarkCheckBox()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
-                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor |
-                 ControlStyles.Selectable, true);
-        BackColor = Color.Transparent;
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
+        BackColor = Design.Panel;
         ForeColor = Design.Muted;
         Font = Design.Ui(9.5f);
         Cursor = Cursors.Hand;
@@ -521,6 +693,8 @@ internal sealed class DarkCheckBox : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        using var canvas = new SolidBrush(BackColor);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var box = new Rectangle(1, (Height - 15) / 2, 15, 15);
         var border = Enabled ? (_checked ? Design.Accent : Design.Border) : Design.Faint;
@@ -675,6 +849,8 @@ internal sealed class DarkNumberBox : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        using var canvas = new SolidBrush(BackColor);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
         using var path = UiShapes.RoundedRect(rect, Design.RadiusSm);
@@ -693,8 +869,8 @@ internal sealed class DarkNumberBox : Control
         {
             _up = up;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
-                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent;
+                     ControlStyles.OptimizedDoubleBuffer, true);
+            BackColor = Design.Bg;
             Cursor = Cursors.Hand;
         }
 
@@ -705,11 +881,8 @@ internal sealed class DarkNumberBox : Control
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            if (_hover && Enabled)
-            {
-                using var hover = new SolidBrush(Design.Panel2);
-                e.Graphics.FillRectangle(hover, ClientRectangle);
-            }
+            using var fill = new SolidBrush(_hover && Enabled ? Design.Panel2 : BackColor);
+            e.Graphics.FillRectangle(fill, ClientRectangle);
 
             var cx = Width / 2;
             var cy = Height / 2;
@@ -845,6 +1018,8 @@ internal sealed class DarkCombo : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        using var canvas = new SolidBrush(BackColor);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
         using var path = UiShapes.RoundedRect(rect, Design.RadiusSm);
@@ -924,6 +1099,8 @@ internal sealed class DarkCombo : Control
 
         private void List_Paint(object? sender, PaintEventArgs e)
         {
+            using var canvas = new SolidBrush(BackColor);
+            e.Graphics.FillRectangle(canvas, ClientRectangle);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var path = UiShapes.RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1), Design.RadiusSm);
             using var brush = new SolidBrush(Design.Panel);
