@@ -123,7 +123,7 @@ internal sealed class Sender : IDisposable
 
             while (true)
             {
-                var msg = await Proto.RecvJsonAsync(reader, key);
+                var msg = await Proto.RecvJsonAsync<Msg>(reader, key);
                 if (msg.Op == "manifest")
                 {
                     var manifest = await GetManifestAsync();
@@ -450,7 +450,7 @@ internal static class Receiver
         var reader = new SocketReader(stream);
         var key = await Proto.HandshakeClientAsync(stream, invite.Key);
         await Proto.SendJsonAsync(stream, key, new Msg { Op = "manifest" });
-        return await Proto.RecvJsonAsync(reader, key);
+        return await Proto.RecvJsonAsync<Msg>(reader, key);
     }
 
     private static HashSet<long>? LoadState(string path, byte[] fid, Msg manifest)

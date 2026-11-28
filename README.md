@@ -16,6 +16,8 @@ Não precisa de Node, npm nem .NET instalado. Dê duplo clique e use a janela. O
 
 - **Criar convite** → escolha a **pasta** (ou arquivo) → clique em *Criar convite*. O código é gerado e copiado automaticamente.
 - **Entrar com código** → cole o `FS-...`, escolha a pasta de destino → *Baixar agora*.
+- **Perfil local** → defina nickname e cor do avatar. Fica salvo só neste PC, em `%AppData%\FastSend`.
+- **Amigos** → gere um convite `FSF-...` com QR, adicione amigos pelo código e envie arquivos só depois que eles aceitarem o pedido de conexão.
 
 O painel escuro mostra barra de progresso com gradiente, velocidade, ETA e conexões. O download usa **o seu upload** porque o host é quem está com o arquivo.
 
@@ -35,6 +37,7 @@ Repositório: **https://github.com/night02/fastsend**
 FastSend.exe --selftest   → OK: pasta enviada, recebida e verificada byte a byte.
 Release v0.1.2            → workflow concluído, FastSend.exe anexado.
 Auto-install              → cópia v0.1.1 baixou v0.1.2, substituiu o exe e relançou sozinha.
+Release v0.2.0            → perfil local, amigos, QR e autorização de conexão.
 ```
 
 ### Perfil de conexão
@@ -49,10 +52,26 @@ O app já vem com perfis que ajustam chunk e conexões automaticamente:
 
 O seu upload de **500 Mbps** é o gargalo real; o perfil padrão já está ajustado para ele. O valor do chunk vai dentro do código `FS-...`, então quem recebe não precisa configurar nada.
 
+## Amigos, QR e autorização de conexão
+
+O app tem uma camada social **local**, sem conta e sem servidor:
+
+1. Em **Perfil local**, escolha seu nickname e a cor do avatar. O ID é gerado no PC e salvo em `%AppData%\FastSend\profile.json`.
+2. Em **Amigos**, clique em **Gerar meu convite + QR**. O app cria um código `FSF-...` com seu ID, nickname, avatar, endpoints e um token temporário válido por **7 dias**.
+3. Mostre o QR ou mande o código. A outra pessoa cola em **Adicionar amigo** e você vê uma janela com **Aceitar / Recusar** (expira em 90 s).
+4. Depois de aceito, o segredo da amizade fica salvo nos dois PCs. Para enviar arquivos, clique em **Enviar arquivos**: o amigo recebe outra janela com o nome do arquivo, escolhe onde salvar e só então autoriza.
+5. A autorização vale por **15 minutos**. O código `FS-...` do arquivo é enviado automaticamente e o download começa no PC do amigo, usando o seu upload.
+
+Nada é lido ou enviado antes do aceite. O canal de controle usa a porta `7781` e criptografia AES‑128‑GCM com chave derivada por HKDF‑SHA256. Para PCs fora da mesma rede, use Tailscale/WireGuard antes de gerar o convite, para o IP `100.x.y.z` entrar no código.
+
+```text
+FastSend.exe --friend-selftest → OK: amizade, autorização e convite de arquivo funcionaram.
+```
+
 Para gerar de novo o .exe depois de alterar o código:
 
 ```bat
-dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.1.0 -o dist
+dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.2.0 -o dist
 ```
 
 ## Novidade: convite por código
@@ -178,9 +197,10 @@ node test/local-test.mjs
 node test\cli-test.mjs
 node test\check-code.mjs
 FastSend.exe --selftest
+FastSend.exe --friend-selftest
 ```
 
-O `--selftest` do exe envia/recebe uma pasta real e grava o resultado em `selftest.txt`. Os testes Node validam o protocolo e a compatibilidade dos códigos `FS-...`.
+O `--selftest` do exe envia/recebe uma pasta real e grava o resultado em `selftest.txt`. O `--friend-selftest` valida convite `FSF-...`, aceite de amizade, pedido de conexão e entrega do convite de arquivo. Os testes Node validam o protocolo e a compatibilidade dos códigos `FS-...`.
 
 ## Estrutura
 
@@ -193,5 +213,12 @@ fastsend/
   lib/sender.js      servidor de chunks
   lib/receiver.js    tenta os IPs do convite, retoma, verifica
   lib/ui.js          painel HTML local
+  FastSend.App/      app Windows (WinForms, self-contained)
+    MainForm.cs      UI Nexus: Enviar, Receber, Amigos, Perfil, Atualizações
+    FriendService.cs canal de controle, amizade e autorização
+    FriendCode.cs    convite FSF-... com token
+    ProfileStore.cs  perfil/contatos locais em %AppData%
+    QrForm.cs        QR do convite
+    Transfer.cs      envio/recebimento em paralelo
   test/
 ```

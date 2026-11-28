@@ -282,6 +282,9 @@ internal sealed class RoundedButton : Button
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Primary { get; set; }
 
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color? FillColor { get; set; }
+
     public RoundedButton()
     {
         FlatStyle = FlatStyle.Flat;
@@ -317,7 +320,7 @@ internal sealed class RoundedButton : Button
         }
         else
         {
-            using var brush = new SolidBrush(Design.Panel2);
+            using var brush = new SolidBrush(FillColor ?? Design.Panel2);
             e.Graphics.FillPath(brush, path);
             using var pen = new Pen(Design.Border);
             e.Graphics.DrawPath(pen, path);
@@ -326,5 +329,97 @@ internal sealed class RoundedButton : Button
         var fore = Primary ? Color.White : Design.Text;
         TextRenderer.DrawText(e.Graphics, Text, Font, rect, fore,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+}
+
+internal sealed class AvatarCircle : Control
+{
+    public AvatarCircle()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                 ControlStyles.OptimizedDoubleBuffer, true);
+        Size = new Size(44, 44);
+        BackColor = Design.Accent;
+        ForeColor = Color.White;
+        Font = Design.Ui(12, FontStyle.Bold);
+        Text = "FS";
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e) { }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var rect = new Rectangle(1, 1, Width - 2, Height - 2);
+        using var path = new GraphicsPath();
+        path.AddEllipse(rect);
+        using var brush = new LinearGradientBrush(rect, BackColor == Color.Transparent ? Design.Accent : BackColor,
+            Design.ColorFromHex("#0F172A"), LinearGradientMode.ForwardDiagonal);
+        e.Graphics.FillPath(brush, path);
+        using var pen = new Pen(Color.FromArgb(70, 255, 255, 255));
+        e.Graphics.DrawPath(pen, path);
+        TextRenderer.DrawText(e.Graphics, Text, Font, rect, ForeColor,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+}
+
+internal sealed class ContactList : ListBox
+{
+    public ContactList()
+    {
+        DrawMode = DrawMode.OwnerDrawFixed;
+        ItemHeight = 62;
+        IntegralHeight = false;
+        BackColor = Design.Bg;
+        ForeColor = Design.Text;
+        BorderStyle = BorderStyle.FixedSingle;
+        Font = Design.Ui(10);
+    }
+
+    protected override void OnDrawItem(DrawItemEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= Items.Count) return;
+        if (Items[e.Index] is not Contact contact) return;
+
+        e.DrawBackground();
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var row = new Rectangle(e.Bounds.X + 3, e.Bounds.Y + 3, e.Bounds.Width - 6, e.Bounds.Height - 6);
+
+        if ((e.State & DrawItemState.Selected) != 0)
+        {
+            using var selected = new LinearGradientBrush(row,
+                Color.FromArgb(40, 99, 102, 241), Color.FromArgb(18, 34, 211, 238),
+                LinearGradientMode.Horizontal);
+            using var path = UiShapes.RoundedRect(row, 10);
+            g.FillPath(selected, path);
+        }
+
+        var color = Design.ColorFromHex(contact.AvatarColor);
+        var avatarRect = new Rectangle(row.X + 9, row.Y + 9, 40, 40);
+        using var avatarPath = new GraphicsPath();
+        avatarPath.AddEllipse(avatarRect);
+        using var avatarBrush = new LinearGradientBrush(avatarRect, color, Design.Panel3, LinearGradientMode.ForwardDiagonal);
+        g.FillPath(avatarBrush, avatarPath);
+
+        var initials = string.Concat(contact.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Take(2).Select(p => char.ToUpperInvariant(p[0])));
+        if (initials.Length == 0) initials = "FS";
+        TextRenderer.DrawText(g, initials, Design.Ui(11, FontStyle.Bold), avatarRect, Color.White,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+
+        var textX = avatarRect.Right + 13;
+        TextRenderer.DrawText(g, contact.Name, Design.Ui(11, FontStyle.Bold),
+            new Rectangle(textX, row.Y + 8, row.Width - 100, 22), Design.TextStrong,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, ProfileStore.ShortId(contact.Id), Design.Mono(9),
+            new Rectangle(textX, row.Y + 31, row.Width - 100, 18), Design.Muted,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+
+        var status = contact.Endpoints.Count > 0 ? "● pronto" : "● sem endereço";
+        var statusColor = contact.Endpoints.Count > 0 ? Design.Success : Design.Warn;
+        TextRenderer.DrawText(g, status, Design.Ui(9),
+            new Rectangle(row.Right - 96, row.Y + 20, 88, 22), statusColor,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPadding);
     }
 }

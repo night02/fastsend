@@ -82,7 +82,7 @@ internal static class Proto
         return pt;
     }
 
-    public static async Task SendJsonAsync(Stream stream, byte[] key, Msg msg)
+    public static async Task SendJsonAsync<T>(Stream stream, byte[] key, T msg)
     {
         var json = JsonSerializer.SerializeToUtf8Bytes(msg, JsonOptions);
         var pt = new byte[json.Length + 1];
@@ -91,11 +91,11 @@ internal static class Proto
         await WriteFrameAsync(stream, key, pt);
     }
 
-    public static async Task<Msg> RecvJsonAsync(SocketReader reader, byte[] key)
+    public static async Task<T> RecvJsonAsync<T>(SocketReader reader, byte[] key)
     {
         var pt = await ReadFrameAsync(reader, key);
         if (pt.Length == 0 || pt[0] != TypeJson) throw new InvalidDataException("Esperava JSON.");
-        return JsonSerializer.Deserialize<Msg>(pt.AsSpan(1), JsonOptions)
+        return JsonSerializer.Deserialize<T>(pt.AsSpan(1), JsonOptions)
             ?? throw new InvalidDataException("JSON vazio.");
     }
 

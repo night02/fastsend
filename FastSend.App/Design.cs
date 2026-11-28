@@ -32,4 +32,11 @@ internal static class Design
 
     public static Font Mono(float size, FontStyle style = FontStyle.Regular) =>
         new("Cascadia Mono", size, style);
+
+    public static Color ColorFromHex(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return Accent;
+        try { return ColorTranslator.FromHtml(hex.StartsWith('#') ? hex : "#" + hex); }
+        catch { return Accent; }
+    }
 }
