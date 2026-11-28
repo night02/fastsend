@@ -129,7 +129,7 @@ internal sealed class FolderPickerForm : Form
                 var form = (FolderPickerForm)button.FindForm()!;
                 if (!Directory.Exists(form.SelectedPath))
                 {
-                    MessageBox.Show("Pasta não encontrada.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    AppDialog.Show("Pasta não encontrada.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     button.DialogResult = DialogResult.None;
                 }
             };

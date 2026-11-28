@@ -120,7 +120,7 @@ internal sealed class ConnectRequestForm : Form
         {
             if (!Directory.Exists(Destination))
             {
-                MessageBox.Show("Escolha uma pasta de destino válida.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppDialog.Show("Escolha uma pasta de destino válida.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 DialogResult = DialogResult.None;
                 return;
             }

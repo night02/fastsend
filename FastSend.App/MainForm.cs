@@ -44,9 +44,9 @@ internal sealed class MainForm : Form
     private readonly DesignPanel _progressCard;
 
     private readonly TextBox _source;
-    private readonly NumericUpDown _port;
-    private readonly NumericUpDown _chunk;
-    private readonly ComboBox _profile;
+    private readonly DarkNumberBox _port;
+    private readonly DarkNumberBox _chunk;
+    private readonly DarkCombo _profile;
     private readonly Label _hint;
     private readonly Button _create;
     private readonly TextBox _code;
@@ -54,9 +54,9 @@ internal sealed class MainForm : Form
 
     private readonly TextBox _recvCode;
     private readonly TextBox _dest;
-    private readonly NumericUpDown _workers;
-    private readonly ComboBox _recvProfile;
-    private readonly CheckBox _force;
+    private readonly DarkNumberBox _workers;
+    private readonly DarkCombo _recvProfile;
+    private readonly DarkCheckBox _force;
     private readonly Button _download;
 
     private readonly ContactList _contacts;
@@ -314,7 +314,7 @@ internal sealed class MainForm : Form
         var pickDest = MakeButton("Escolher pasta", 550, 140, 120, 32);
         pickDest.Click += PickDest_Click;
         _recvCard.Controls.Add(pickDest);
-        _force = new CheckBox
+        _force = new DarkCheckBox
         {
             Text = "Sobrescrever",
             ForeColor = Design.Muted,
@@ -694,7 +694,7 @@ internal sealed class MainForm : Form
         var raw = _friendCode.Text.Trim();
         if (raw.Length == 0)
         {
-            MessageBox.Show("Cole o código FSF-... recebido.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            AppDialog.Show("Cole o código FSF-... recebido.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -711,7 +711,7 @@ internal sealed class MainForm : Form
             RefreshContacts();
             _friendStatus.Text = "Você e " + peer.Nickname + " agora são amigos.";
             _friendStatus.ForeColor = Design.Success;
-            MessageBox.Show("Pedido aceito! " + peer.Nickname + " foi adicionado.", "FastSend");
+            AppDialog.Show("Pedido aceito! " + peer.Nickname + " foi adicionado.", "FastSend");
             _friendCode.Clear();
         }
         catch (Exception ex)
@@ -733,7 +733,7 @@ internal sealed class MainForm : Form
         if (_busy || _updating) return;
         if (_contacts.SelectedItem is not Contact contact)
         {
-            MessageBox.Show("Selecione um contato.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            AppDialog.Show("Selecione um contato.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -762,7 +762,7 @@ internal sealed class MainForm : Form
             TryCopy(inviteCode);
             _friendStatus.Text = "Convite enviado para " + contact.Name + ". Aguardando download.";
             _friendStatus.ForeColor = Design.Success;
-            MessageBox.Show(contact.Name + " autorizou e recebeu o convite. O download vai começar dele.", "FastSend");
+            AppDialog.Show(contact.Name + " autorizou e recebeu o convite. O download vai começar dele.", "FastSend");
         }
         catch (Exception ex)
         {
@@ -781,7 +781,7 @@ internal sealed class MainForm : Form
     private void RemoveFriend_Click(object? sender, EventArgs e)
     {
         if (_contacts.SelectedItem is not Contact contact) return;
-        var confirm = MessageBox.Show("Remover " + contact.Name + " dos contatos?", "FastSend",
+        var confirm = AppDialog.Show("Remover " + contact.Name + " dos contatos?", "FastSend",
             MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (confirm != DialogResult.Yes) return;
         _store.Remove(contact.Id);
@@ -897,7 +897,7 @@ internal sealed class MainForm : Form
 
     private string? ChooseSource()
     {
-        var folder = MessageBox.Show("Você quer enviar uma PASTA?\n\nSim = pasta  |  Não = arquivo único",
+        var folder = AppDialog.Show("Você quer enviar uma PASTA?\n\nSim = pasta  |  Não = arquivo único",
             "FastSend", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
         if (folder == DialogResult.Cancel) return null;
 
@@ -938,7 +938,7 @@ internal sealed class MainForm : Form
         var source = _source.Text.Trim();
         if (!Directory.Exists(source) && !File.Exists(source))
         {
-            MessageBox.Show("Escolha uma pasta ou arquivo válido.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            AppDialog.Show("Escolha uma pasta ou arquivo válido.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -959,7 +959,7 @@ internal sealed class MainForm : Form
 
             _code.Text = inviteCode;
             TryCopy(inviteCode);
-            MessageBox.Show("Convite criado e copiado!\nMande o código para a outra pessoa.", "FastSend");
+            AppDialog.Show("Convite criado e copiado!\nMande o código para a outra pessoa.", "FastSend");
         }
         catch (Exception ex)
         {
@@ -983,12 +983,12 @@ internal sealed class MainForm : Form
         if (_busy || _updating) return;
         if (string.IsNullOrWhiteSpace(code))
         {
-            MessageBox.Show("Cole o código recebido.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            AppDialog.Show("Cole o código recebido.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (string.IsNullOrWhiteSpace(destination))
         {
-            MessageBox.Show("Escolha onde salvar.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            AppDialog.Show("Escolha onde salvar.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -1003,7 +1003,7 @@ internal sealed class MainForm : Form
         {
             var invite = InviteCode.Parse(code);
             await Task.Run(() => Receiver.RunAsync(invite, destination, (int)_workers.Value, _force.Checked, OnStatus));
-            MessageBox.Show("Download concluído e verificado!" + (requestedBy is null ? "" : " De " + requestedBy + "."), "FastSend");
+            AppDialog.Show("Download concluído e verificado!" + (requestedBy is null ? "" : " De " + requestedBy + "."), "FastSend");
         }
         catch (Exception ex)
         {
@@ -1169,7 +1169,7 @@ internal sealed class MainForm : Form
     private void Fail(Exception ex, string title)
     {
         AppLog.Error(ex, title);
-        MessageBox.Show(ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        AppDialog.Show(ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
         Ui(() =>
         {
             _chipStatus.Text = "Erro";
@@ -1263,13 +1263,12 @@ internal sealed class MainForm : Form
         Active = active,
     };
 
-    private static Button MakeWindowButton(string text, int x) => new Button
+    private static WindowButton MakeWindowButton(string text, int x) => new()
     {
         Text = text,
         Location = new Point(x, 0),
         Size = new Size(46, 52),
-        FlatStyle = FlatStyle.Flat,
-        BackColor = Color.Transparent,
+        BackColor = Design.BgSoft,
         ForeColor = Design.Muted,
         Font = Design.Ui(16),
     };
@@ -1282,9 +1281,9 @@ internal sealed class MainForm : Form
         BackColor = Design.Panel,
     };
 
-    private static Panel MakeCardHead(string title, string subtitle)
+    private static HeaderPanel MakeCardHead(string title, string subtitle)
     {
-        var head = new Panel
+        var head = new HeaderPanel
         {
             Location = new Point(0, 0),
             Size = new Size(820, 58),
@@ -1329,27 +1328,24 @@ internal sealed class MainForm : Form
         Padding = new Padding(6, 6, 6, 6),
     };
 
-    private static NumericUpDown MakeNumber(int x, int y, int w, int h, int value, int min, int max) => new()
+    private static DarkNumberBox MakeNumber(int x, int y, int w, int h, int value, int min, int max) => new()
     {
         Location = new Point(x, y),
         Size = new Size(w, h),
         BackColor = Design.Bg,
         ForeColor = Design.Text,
-        BorderStyle = BorderStyle.FixedSingle,
         Minimum = min,
         Maximum = max,
         Value = value,
         Font = Design.Ui(10),
     };
 
-    private static ComboBox MakeCombo(int x, int y, int w, int h) => new()
+    private static DarkCombo MakeCombo(int x, int y, int w, int h) => new()
     {
         Location = new Point(x, y),
         Size = new Size(w, h),
         BackColor = Design.Bg,
         ForeColor = Design.Text,
-        FlatStyle = FlatStyle.Flat,
-        DropDownStyle = ComboBoxStyle.DropDownList,
         Font = Design.Ui(10),
     };
 
