@@ -27,6 +27,15 @@ Repositório: **https://github.com/night02/fastsend**
 - Ao abrir o app, ele consulta `https://api.github.com/repos/night02/fastsend/releases/latest`. Se houver versão maior, **baixa e instala sozinho**: um atualizador destacado espera o app fechar, substitui o executável e relança.
 - Se uma transferência estiver ativa, a instalação espera terminar para não interromper o envio.
 - O `.exe` não fica versionado no git (passa de 100 MB); ele é distribuído pela Release.
+- Release atual: **https://github.com/night02/fastsend/releases/latest**
+
+### Validação feita
+
+```text
+FastSend.exe --selftest   → OK: pasta enviada, recebida e verificada byte a byte.
+Release v0.1.2            → workflow concluído, FastSend.exe anexado.
+Auto-install              → cópia v0.1.1 baixou v0.1.2, substituiu o exe e relançou sozinha.
+```
 
 ### Perfil de conexão
 
