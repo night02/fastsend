@@ -234,7 +234,7 @@ internal sealed class MainForm : Form
         _sendCard.Controls.Add(_create);
         content.Controls.Add(_sendCard);
 
-        _codeCard = MakeCard(28, 384, 824, 88);
+        _codeCard = MakeCard(28, 380, 824, 88);
         _codeCard.Controls.Add(MakeCardHead("Convite gerado", "Mande este código para a outra pessoa."));
         _code = MakeInput(20, 46, 680, 32);
         _code.Font = Design.Mono(10);
@@ -336,7 +336,7 @@ internal sealed class MainForm : Form
         content.Controls.Add(_updateCard);
 
         // Progresso
-        _progressCard = MakeCard(28, 440, 824, 230);
+        _progressCard = MakeCard(28, 486, 824, 210);
         _file = new Label
         {
             Text = "—",
@@ -829,7 +829,12 @@ internal sealed class MainForm : Form
 
     private static Panel MakeCardHead(string title, string subtitle)
     {
-        var head = new Panel { Location = new Point(0, 0), Size = new Size(820, 58) };
+        var head = new Panel
+        {
+            Location = new Point(0, 0),
+            Size = new Size(820, 58),
+            BackColor = Color.Transparent,
+        };
         head.Controls.Add(new Label
         {
             Text = title,
