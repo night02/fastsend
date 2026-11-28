@@ -1,0 +1,12 @@
+{
+  "name": "fastsend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Transferencia 1:1 de arquivos proprios, rapida e criptografada, sem dependencias externas.",
+  "scripts": {
+    "start": "node fastsend.js",
+    "test": "node test/local-test.mjs",
+    "test:cli": "node test/cli-test.mjs"
+  }
+}

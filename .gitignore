@@ -1,0 +1,19 @@
+# Build outputs
+bin/
+obj/
+dist/
+
+# Executável gerado (distribuído via GitHub Releases; passa de 100 MB)
+FastSend.exe
+FastSend.pdb
+*.pdb
+
+# Logs e testes locais
+selftest.txt
+fastsend-error.log
+*.part
+*.fastsend-state.json
+
+# Node
+node_modules/
+npm-debug.log*

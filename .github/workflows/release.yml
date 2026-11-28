@@ -1,0 +1,55 @@
+name: Publicar release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Compilar e publicar FastSend.exe
+    runs-on: windows-latest
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+
+      - name: Instalar .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolver versão
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          "version=$version" >> $env:GITHUB_OUTPUT
+        id: version
+
+      - name: Publicar executável self-contained
+        shell: pwsh
+        run: |
+          dotnet publish FastSend.App/FastSend.App.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:Version=${{ steps.version.outputs.version }} `
+            -o dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist\FastSend.exe | Select-Object Name, Length
+
+      - name: Criar release com o exe
+        uses: softprops/action-gh-release@v2
+        with:
+          name: FastSend v${{ steps.version.outputs.version }}
+          body: |
+            Executável Windows self-contained. Não precisa de Node, npm nem .NET instalado.
+
+            O app atualiza sozinho: ao abrir, verifica esta release, baixa `FastSend.exe`,
+            substitui o executável e relança automaticamente.
+          files: dist/FastSend.exe
+          fail_on_unmatched_files: true
+          generate_release_notes: true
