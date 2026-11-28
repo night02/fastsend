@@ -40,6 +40,7 @@ Auto-install              → cópia v0.1.1 baixou v0.1.2, substituiu o exe e re
 Release v0.2.0            → workflow concluído, perfil local, amigos, QR e autorização de conexão.
 Auto-install              → cópia v0.1.2 baixou v0.2.0, substituiu o exe e relançou sozinha.
 Release v0.2.1            → interface 100% escura: combo, spinner, checkbox e diálogos próprios.
+Auto-install              → cópia v0.2.0 baixou v0.2.1, substituiu o exe e relançou sozinha.
 ```
 
 ### Perfil de conexão
