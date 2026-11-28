@@ -37,7 +37,8 @@ Repositório: **https://github.com/night02/fastsend**
 FastSend.exe --selftest   → OK: pasta enviada, recebida e verificada byte a byte.
 Release v0.1.2            → workflow concluído, FastSend.exe anexado.
 Auto-install              → cópia v0.1.1 baixou v0.1.2, substituiu o exe e relançou sozinha.
-Release v0.2.0            → perfil local, amigos, QR e autorização de conexão.
+Release v0.2.0            → workflow concluído, perfil local, amigos, QR e autorização de conexão.
+Auto-install              → cópia v0.1.2 baixou v0.2.0, substituiu o exe e relançou sozinha.
 ```
 
 ### Perfil de conexão
