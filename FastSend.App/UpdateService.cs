@@ -97,31 +97,48 @@ internal static class UpdateService
         var total = response.Content.Headers.ContentLength ?? 0;
         if (total > MaxDownloadBytes) throw new IOException("Atualizador maior que o permitido.");
 
-        var temp = Path.Combine(Path.GetTempPath(), $"FastSend-{Sanitize(info.Version)}-update.exe");
-        await using var source = await response.Content.ReadAsStreamAsync(ct);
-        await using var target = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024, true);
+        // Nome único evita colisão com downloads anteriores ou com o antivírus.
+        var temp = Path.Combine(
+            Path.GetTempPath(),
+            $"FastSend-{Sanitize(info.Version)}-{Guid.NewGuid():N}-update.exe");
 
-        var buffer = new byte[128 * 1024];
-        long readTotal = 0;
-        while (true)
+        try
         {
-            var n = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
-            if (n == 0) break;
-            await target.WriteAsync(buffer.AsMemory(0, n), ct);
-            readTotal += n;
-            if (total > 0) progress?.Report(Math.Clamp((double)readTotal / total, 0, 1));
+            await using (var source = await response.Content.ReadAsStreamAsync(ct))
+            await using (var target = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024, true))
+            {
+                var buffer = new byte[128 * 1024];
+                long readTotal = 0;
+                while (true)
+                {
+                    var n = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
+                    if (n == 0) break;
+                    await target.WriteAsync(buffer.AsMemory(0, n), ct);
+                    readTotal += n;
+                    if (total > 0) progress?.Report(Math.Clamp((double)readTotal / total, 0, 1));
+                }
+
+                if (readTotal < 1024 * 1024)
+                    throw new IOException("Download da atualização falhou ou está corrompido.");
+            }
+
+            // O arquivo de escrita precisa ser fechado antes da verificação.
+            string actual;
+            await using (var verify = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, true))
+            {
+                actual = Convert.ToHexString(await SHA256.HashDataAsync(verify, ct));
+            }
+
+            if (!string.Equals(actual, info.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Hash da atualização não confere com a release. Instalação cancelada.");
+
+            return temp;
         }
-
-        if (readTotal < 1024 * 1024) throw new IOException("Download da atualização falhou ou está corrompido.");
-
-        await using var verify = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, true);
-        var actual = Convert.ToHexString(await SHA256.HashDataAsync(verify, ct));
-        if (!string.Equals(actual, info.Sha256, StringComparison.OrdinalIgnoreCase))
+        catch
         {
-            File.Delete(temp);
-            throw new IOException("Hash da atualização não confere com a release. Instalação cancelada.");
+            try { File.Delete(temp); } catch { }
+            throw;
         }
-        return temp;
     }
 
     /// <summary>

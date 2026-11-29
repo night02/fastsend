@@ -42,7 +42,7 @@ O app não envia nada para servidores: a resolução de DDNS é apenas local, pa
 
 Repositório: **https://github.com/night02/fastsend**
 
-- Push de tag `v*` (ex.: `v0.3.1`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
+- Push de tag `v*` (ex.: `v0.3.2`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
 - Ao abrir, o app consulta `https://api.github.com/repos/night02/fastsend/releases/latest`. Só instala se houver versão maior **e** o SHA-256 publicado conferir com o download.
 - Um atualizador destacado espera o app fechar, substitui o executável e relança. Se houver transferência ativa, a instalação espera terminar.
 - O `.exe` não fica versionado (build atual ~52 MB); é distribuído pela Release.
@@ -59,7 +59,7 @@ test/local-test.mjs     → envio/recebimento real Node <-> C#
 test/cli-test.mjs       → CLI send/join
 test/cli-parity-test.mjs→ perfil, FSF-, handshake FCTRL e amigos CLI <-> desktop
 UI smoke                → 5 seções, diálogos, pausa, teste de rede, pixel audit e resize
-Release v0.3.1          → workflow OK, checksum publicado, auto-install v0.3.0 -> v0.3.1 validado
+Release v0.3.2          → workflow OK, checksum publicado, auto-install v0.3.0 -> v0.3.2 validado
 ```
 
 ## Amigos, QR e autorização de conexão
