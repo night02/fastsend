@@ -21,6 +21,7 @@ internal sealed class FriendService : IDisposable
     private readonly Func<LocalProfile, Task<bool>> _onFriendRequest;
     private readonly Func<LocalProfile, string, Task<ConnectDecision>> _onConnectRequest;
     private readonly Action<string, string, LocalProfile> _onInvite;
+    private readonly Func<string, string?>? _roomLookup;
     private bool _running = true;
 
     private sealed record PendingDestination(string Destination, DateTime ExpiresAt);
@@ -35,7 +36,8 @@ internal sealed class FriendService : IDisposable
         int port,
         Func<LocalProfile, Task<bool>> onFriendRequest,
         Func<LocalProfile, string, Task<ConnectDecision>> onConnectRequest,
-        Action<string, string, LocalProfile> onInvite)
+        Action<string, string, LocalProfile> onInvite,
+        Func<string, string?>? roomLookup)
     {
         _store = store;
         _profile = store.Profile;
@@ -43,6 +45,7 @@ internal sealed class FriendService : IDisposable
         _onFriendRequest = onFriendRequest;
         _onConnectRequest = onConnectRequest;
         _onInvite = onInvite;
+        _roomLookup = roomLookup;
         _listener = new TcpListener(IPAddress.Any, _port);
 
         foreach (var contact in _store.Contacts)
@@ -56,9 +59,10 @@ internal sealed class FriendService : IDisposable
         int port,
         Func<LocalProfile, Task<bool>> onFriendRequest,
         Func<LocalProfile, string, Task<ConnectDecision>> onConnectRequest,
-        Action<string, string, LocalProfile> onInvite)
+        Action<string, string, LocalProfile> onInvite,
+        Func<string, string?>? roomLookup = null)
     {
-        var service = new FriendService(store, port, onFriendRequest, onConnectRequest, onInvite);
+        var service = new FriendService(store, port, onFriendRequest, onConnectRequest, onInvite, roomLookup);
         try
         {
             service._listener.Start();
@@ -148,6 +152,17 @@ internal sealed class FriendService : IDisposable
                         Id = _profile.Id,
                         Name = _profile.Nickname,
                         LastSeen = DateTime.UtcNow,
+                    });
+                    break;
+                case "room_lookup":
+                    var room = string.IsNullOrWhiteSpace(msg.Code) ? null : _roomLookup?.Invoke(msg.Code);
+                    await ReplyAsync(stream, key, new CtrlMsg
+                    {
+                        Op = "room_reply",
+                        Ok = room is not null,
+                        Code = msg.Code,
+                        Invite = room,
+                        Error = room is null ? "Sala não encontrada neste contato." : null,
                     });
                     break;
                 default:
@@ -355,6 +370,27 @@ internal sealed class FriendService : IDisposable
         catch (Exception ex)
         {
             return (false, ex.Message);
+        }
+    }
+
+    /// <summary>Pergunta a um amigo (inclusive via Tailscale) qual é o convite completo de uma sala curta.</summary>
+    public async Task<string?> RequestRoomAsync(Contact contact, string code)
+    {
+        try
+        {
+            using var client = await NetHelpers.ConnectAnyAsync(contact.Endpoints);
+            client.NoDelay = true;
+            await using var stream = client.GetStream();
+            var reader = new SocketReader(stream);
+            var key = await CtrlProto.WriteHelloAsync(stream, contact.Secret);
+            await Proto.SendJsonAsync(stream, key, new CtrlMsg { Op = "room_lookup", Code = code });
+            var reply = await Proto.RecvJsonAsync<CtrlMsg>(reader, key);
+            return reply.Ok == true && !string.IsNullOrWhiteSpace(reply.Invite) ? reply.Invite : null;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error(ex, "room-lookup");
+            return null;
         }
     }
 

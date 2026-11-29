@@ -16,10 +16,10 @@ A interface é escura, com barra superior própria, navegação lateral, cards c
 
 ### O que o app faz
 
-- **Enviar**: escolha pasta ou arquivo → *Criar convite e hospedar*. O código `FS-...` é gerado e copiado.
-- **Receber**: cole o `FS-...`, escolha o destino → *Baixar agora*.
-- **Amigos**: convite `FSF-...` com QR, aceite/recusa antes de qualquer conexão, pedido de conexão com escolha de destino e autorização de 15 minutos.
-- **Perfil local**: nickname, avatar e ID salvos apenas neste PC em `%AppData%\FastSend`.
+- **Enviar**: escolha pasta ou arquivo → *Criar convite e hospedar*. A **sala de 6 caracteres** é gerada e copiada; o `FS-...` completo continua disponível no botão *Copiar FS-...*.
+- **Receber**: cole a sala de 6 caracteres (ou `FS-...`), escolha o destino → *Baixar agora*.
+- **Amigos**: pedido por **nick na mesma rede**, ou convite `FSF-...` com QR para fora dela; aceite/recusa antes de qualquer conexão, pedido de conexão com escolha de destino e autorização de 15 minutos.
+- **Perfil local**: nickname, avatar e ID salvos apenas neste PC em `%AppData%\FastSend`, com criação/edição no estilo Discord.
 - **Progresso**: barra com gradiente, velocidade, ETA, conexões, **arquivo atual com bytes concluídos**, **pausar/retomar** e limite de velocidade em MB/s.
 - **Histórico**: últimas transferências concluídas na tela de Atualizações.
 - **Rede**: detecta Tailscale, mostra status, aceita IP/DDNS público e tem botão **Testar conexão**.
@@ -42,10 +42,10 @@ O app não envia nada para servidores: a resolução de DDNS é apenas local, pa
 
 Repositório: **https://github.com/night02/fastsend**
 
-- Push de tag `v*` (ex.: `v0.3.4`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
+- Push de tag `v*` (ex.: `v0.3.5`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
 - Ao abrir, o app consulta `https://api.github.com/repos/night02/fastsend/releases/latest`. Só instala se houver versão maior **e** o SHA-256 publicado conferir com o download.
 - Um atualizador destacado espera o app fechar, substitui o executável e relança. Se houver transferência ativa, a instalação espera terminar.
-- **Quem está na v0.3.0 ou v0.3.1 deve atualizar manualmente uma vez**: essas versões tinham um bug ao verificar o download com SHA-256. Baixe a v0.3.4 na Release e substitua o `FastSend.exe`. A correção do auto-install começou na v0.3.2 e continua na v0.3.4.
+- **Quem está na v0.3.0 ou v0.3.1 deve atualizar manualmente uma vez**: essas versões tinham um bug ao verificar o download com SHA-256. Baixe a v0.3.5 na Release e substitua o `FastSend.exe`. A correção do auto-install começou na v0.3.2 e continua na v0.3.5.
 - O `.exe` não fica versionado (build atual ~52 MB); é distribuído pela Release.
 - Release: **https://github.com/night02/fastsend/releases/latest**
 
@@ -53,9 +53,11 @@ Repositório: **https://github.com/night02/fastsend**
 
 ```text
 dotnet build            → 0 avisos / 0 erros
---selftest              → transferência byte a byte + progresso por arquivo + migração DPAPI + endpoints remotos
---friend-selftest       → amizade, autorização e convite de arquivo
+--selftest              → transferência byte a byte + progresso por arquivo + migração DPAPI + sala de 6 caracteres + endpoints remotos
+--friend-selftest       → amizade, autorização, convite de arquivo e resolução da sala pelo amigo
 test/check-code.mjs     → FS-... lido do C# e reconstruído idêntico
+test/room-code-test.mjs → sala de 6 caracteres, normalização e armazenamento local
+test/room-lan-test.mjs  → sala curta resolvida por LAN e transferência real CLI -> CLI
 test/local-test.mjs     → envio/recebimento real Node <-> C#
 test/cli-test.mjs       → CLI send/join
 test/cli-parity-test.mjs→ perfil, FSF-, handshake FCTRL e amigos CLI <-> desktop
@@ -67,13 +69,14 @@ Release v0.3.4          → workflow OK, checksum publicado, rótulos e valores 
 ## Amigos, QR e autorização de conexão
 
 1. Em **Perfil local**, defina nickname e cor do avatar. O ID é gerado no PC.
-2. Em **Amigos**, clique em **Gerar meu convite + QR**. O código `FSF-...` leva ID, nickname, avatar, endpoints e um token válido por **7 dias**.
-3. A outra pessoa cola em **Adicionar amigo**. Você vê **Aceitar / Recusar** (expira em 90 s). Nada é lido ou enviado antes do aceite.
-4. O pedido fica como **pendente** com expiração curta; **Reenviar pedido** tenta novamente. **Verificar status** mostra online/offline e a chave do contato.
-5. **Enviar arquivos** gera outro pedido: o amigo escolhe onde salvar e autoriza. A autorização vale **15 minutos**.
-6. **Remover contato** também revoga o token/convite ligado àquele contato.
+2. Na mesma rede, abra **Amigos**: o app anuncia seu nick por UDP broadcast na porta `7784`. A outra pessoa digita o nick em **PEDIDO POR NICK** e clica em **Adicionar**.
+3. Para outra casa/Tailscale, clique em **Gerar meu convite + QR**. O código `FSF-...` leva ID, nickname, avatar, endpoints e um token válido por **7 dias**.
+4. Quem recebe vê **Aceitar / Recusar** (expira em 90 s). Nada é lido ou enviado antes do aceite.
+5. O pedido fica como **pendente** com expiração curta; **Reenviar pedido** tenta novamente. **Verificar status** mostra online/offline e a chave do contato.
+6. **Enviar arquivos** cria uma sala de 6 caracteres e pede autorização: o amigo escolhe onde salvar. A autorização vale **15 minutos**.
+7. **Remover contato** também revoga o token/convite ligado àquele contato.
 
-O canal de controle usa a porta `7781`, `FCTRL` + salt + `keyId`, AES‑128‑GCM com HKDF‑SHA256 `fastsend-v1`.
+O canal de controle usa a porta `7781`, `FCTRL` + salt + `keyId`, AES‑128‑GCM com HKDF‑SHA256 `fastsend-v1`. A descoberta local (`7784`) e a resolução da sala curta também passam pelo canal criptografado entre amigos.
 
 ## CLI Node
 
@@ -81,6 +84,7 @@ Sem `npm install`:
 
 ```bat
 node fastsend.js send "D:\Filmes\meu_video.mp4" --port 7777 --chunk-size 16
+node fastsend.js join "A7K2M9" "C:\Downloads\meu_video.mp4" --workers 8 --force
 node fastsend.js join "FS-8K2M-..." "C:\Downloads\meu_video.mp4" --workers 8 --force
 ```
 
@@ -93,6 +97,8 @@ node fastsend.js profile avatar "#22D3EE"
 node fastsend.js friend invite [--port 7781] [--public-host host/ip]
 node fastsend.js friend serve [--port 7781] [--auto-accept]
 node fastsend.js friend add "FSF-..."
+node fastsend.js friend nearby
+node fastsend.js friend add-nick "Vini"
 node fastsend.js friend list [--json]
 node fastsend.js friend invites
 node fastsend.js friend ping "FSU-ABC12345"
@@ -111,11 +117,12 @@ O menu Windows **`INICIAR.bat`** cobre envio, recebimento, perfil e todas as ope
 | **500 Mbps (padrão)** | **32 MB** | **12** | **~56 min** |
 | Internet instável | 8 MB | 4 | ~4h40 |
 
-O valor do chunk vai dentro do código `FS-...`, então quem recebe não precisa configurar nada. O limite MB/s é aplicado no host e pode ser ajustado no card de envio.
+O valor do chunk vai dentro do código `FS-...`, então quem recebe não precisa configurar nada. O limite MB/s é aplicado no host e pode ser ajustado no card de envio. A sala de 6 caracteres aponta para esse convite completo, guardado em `%AppData%\FastSend\rooms.json` e anunciado na LAN; a chave AES nunca é derivada dos 6 caracteres.
 
 ## Protocolo
 
 - Código `FS-...`: Base32 Crockford + checksum XOR `0xA5`; carrega IPs, porta, chave de 16 bytes e chunk.
+- Sala: 6 caracteres Crockford, sem prefixo; `FSROOM1` por UDP `7784` ou `room_lookup` no canal `FCTRL`. O convite completo permanece com a chave de 16 bytes.
 - Frame: AES‑128‑GCM por chunk, chave derivada por HKDF‑SHA256 `fastsend-v1`, AAD por chunk.
 - Retoma após queda (`.part.fastsend-state.json`) e SHA‑256 do resultado conferido no fim.
 - Painéis locais opcionais do CLI: `http://127.0.0.1:7788` / `7789`.
@@ -127,6 +134,8 @@ node test/cli-parity-test.mjs
 node test/local-test.mjs
 node test/cli-test.mjs
 node test/check-code.mjs
+node test/room-code-test.mjs
+node test/room-lan-test.mjs
 FastSend.exe --selftest
 FastSend.exe --friend-selftest
 ```
@@ -136,7 +145,7 @@ O `--selftest` grava `selftest.txt`; o `--friend-selftest` grava `friend-selftes
 Para gerar o executável:
 
 ```bat
-dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.3.3 -o dist
+dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.3.5 -o dist
 ```
 
 ## Estrutura
@@ -148,6 +157,9 @@ fastsend/
   lib/code.js            código FS-... (Base32 + checksum)
   lib/friend-code.js     código FSF-... idêntico ao C#
   lib/friend-protocol.js handshake FCTRL + CtrlMsg criptografado
+  lib/room-code.js       sala curta de 6 caracteres (paridade C#)
+  lib/room-store.js      sala -> convite FS-... completo
+  lib/lan-discovery.js   anúncio de nick e de sala por UDP
   lib/profile-store.js   perfil/contatos/convites do CLI
   lib/protocol.js        framing, HKDF, AES-GCM
   lib/sender.js          servidor de chunks
@@ -157,6 +169,9 @@ fastsend/
     MainForm.cs          UI: Enviar, Receber, Amigos, Perfil, Atualizações
     FriendService.cs     canal de controle e autorização
     FriendCode.cs        convite FSF-... com token
+    RoomCode.cs          sala curta de 6 caracteres
+    RoomStore.cs         sala -> convite FS-... completo
+    DiscoveryService.cs  descoberta local de nick e de sala
     ProfileStore.cs      perfil/contatos com DPAPI
     RemoteAccess.cs      Tailscale/DDNS e teste de conexão
     LocalSettings.cs     pendências, histórico, limite de velocidade

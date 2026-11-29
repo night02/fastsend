@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 
 namespace FastSend.App;
@@ -21,6 +23,10 @@ internal static class FriendSelfTest
         {
             var storeA = new ProfileStore(dirA);
             var storeB = new ProfileStore(dirB);
+            var roomsA = new RoomStore(dirA);
+            var portA = FreePort();
+            var portB = FreePort();
+            var filePort = FreePort();
             storeA.UpdateProfile("Alice", "#6366F1");
             storeB.UpdateProfile("Bob", "#22D3EE");
 
@@ -29,20 +35,21 @@ internal static class FriendSelfTest
 
             serviceA = FriendService.Start(
                 storeA,
-                7781,
+                portA,
                 _ => Task.FromResult(true),
                 (_, _) => Task.FromResult(new ConnectDecision(true, destA, "")),
-                (code, destination, from) => inviteReceived.TrySetResult((code, destination, from.Nickname)));
+                (code, destination, from) => inviteReceived.TrySetResult((code, destination, from.Nickname)),
+                code => roomsA.Find(code));
 
             serviceB = FriendService.Start(
                 storeB,
-                7782,
+                portB,
                 _ => Task.FromResult(true),
                 (_, _) => Task.FromResult(new ConnectDecision(true, dirB, "")),
                 (_, _, _) => { });
 
             if (!serviceA.Listening || !serviceB.Listening)
-                throw new InvalidOperationException("Não foi possível abrir as portas de controle 7781/7782.");
+                throw new InvalidOperationException($"Não foi possível abrir as portas de controle {portA}/{portB}.");
 
             var token = RandomNumberGenerator.GetBytes(16);
             storeA.AddInviteToken(token);
@@ -50,8 +57,8 @@ internal static class FriendSelfTest
                 storeA.Profile.Id,
                 storeA.Profile.Nickname,
                 storeA.Profile.AvatarColor,
-                7781,
-                NetHelpers.LocalEndpoints(7781),
+                portA,
+                NetHelpers.LocalEndpoints(portA),
                 token));
 
             var parsed = FriendCode.Parse(friendCode);
@@ -69,10 +76,17 @@ internal static class FriendSelfTest
                 throw new InvalidOperationException("Amizade não foi salva nos dois lados.");
 
             var contact = storeB.Contacts[0];
+
+            var shortRoom = RoomCode.New();
+            roomsA.Add(shortRoom, "FS-RESOLVIDO-PELO-AMIGO");
+            var resolved = await serviceB.RequestRoomAsync(contact, shortRoom);
+            if (!string.Equals(resolved, "FS-RESOLVIDO-PELO-AMIGO", StringComparison.Ordinal))
+                throw new InvalidOperationException("Sala curta não foi resolvida pelo canal de amigo.");
+
             await serviceB.SendConnectRequestAsync(contact, "arquivo-teste.txt");
 
             var fileKey = RandomNumberGenerator.GetBytes(16);
-            var fileCode = InviteCode.Build(fileKey, 7783, NetHelpers.LocalEndpoints(7783), 16);
+            var fileCode = InviteCode.Build(fileKey, filePort, NetHelpers.LocalEndpoints(filePort), 16);
             await serviceB.SendInviteAsync(contact, fileCode);
 
             var received = await inviteReceived.Task.WaitAsync(TimeSpan.FromSeconds(15));
@@ -94,5 +108,14 @@ internal static class FriendSelfTest
             serviceB?.Dispose();
             try { Directory.Delete(root, true); } catch { }
         }
+    }
+
+    private static int FreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
     }
 }

@@ -29,6 +29,19 @@ internal static class SelfTest
             if (!parsed.Key.SequenceEqual(rootKey)) throw new Exception("chave do código divergente");
             if (parsed.Port != port) throw new Exception("porta do código divergente");
 
+            var room = RoomCode.New();
+            if (room.Length != 6 || !RoomCode.IsValid(room))
+                throw new Exception("código de sala deve ter 6 caracteres válidos");
+            if (!RoomCode.IsValid(RoomCode.Normalize("ab12cd")))
+                throw new Exception("normalização do código de sala falhou");
+            if (RoomCode.FromBytes(Convert.FromHexString("ABCDEF01")) != "NWVVR1")
+                throw new Exception("vetor de paridade do código de sala divergente");
+            var roomStore = new RoomStore(Path.Combine(temp, "salas"));
+            roomStore.Add(room, code);
+            if (!string.Equals(roomStore.Find(room), code, StringComparison.Ordinal))
+                throw new Exception("sala curta não resolveu para o convite completo");
+            lines.Add($"sala={room}");
+
             TransferStatus? lastSend = null;
             TransferStatus? lastRecv = null;
             using var sender = await Sender.StartAsync(src, port, rootKey, 1, s => lastSend = s);

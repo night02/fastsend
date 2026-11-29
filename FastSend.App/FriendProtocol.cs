@@ -16,6 +16,7 @@ internal sealed class CtrlMsg
     [JsonPropertyName("secret")] public string? Secret { get; set; }
     [JsonPropertyName("source")] public string? Source { get; set; }
     [JsonPropertyName("invite")] public string? Invite { get; set; }
+    [JsonPropertyName("code")] public string? Code { get; set; }
     [JsonPropertyName("lastSeen")] public DateTime? LastSeen { get; set; }
 }
 

@@ -27,8 +27,17 @@ import {
   ctrlKeyId,
   sendFriendRequest,
   pingContact,
+  requestRoom,
   startControlServer,
 } from './lib/friend-protocol.js';
+import { isRoomCode, newRoomCode, normalizeRoomCode } from './lib/room-code.js';
+import { findRoom, saveRoom } from './lib/room-store.js';
+import {
+  listenForRoom,
+  listenNearby,
+  startNicknameBeacon,
+  startRoomBeacon,
+} from './lib/lan-discovery.js';
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -59,7 +68,7 @@ function usage() {
 
 Uso:
   node fastsend.js send <arquivo> [--port 7777] [--chunk-size 16] [--ui-port 7788]
-  node fastsend.js join <codigo FS-...> <destino> [--workers 8] [--ui-port 7789] [--force]
+  node fastsend.js join <sala-6-caracteres|FS-...> <destino> [--workers 8] [--ui-port 7789] [--force]
   node fastsend.js recv <link> <destino> ...   (compatibilidade com link antigo)
 
   node fastsend.js profile                       (ver perfil local)
@@ -69,6 +78,8 @@ Uso:
   node fastsend.js friend serve  [--port 7781] [--public-host host/ip] [--auto-accept]
                                   (pede confirmação no terminal; --auto-accept aceita sem prompt)
   node fastsend.js friend add <codigo FSF-...> [--port 7781]
+  node fastsend.js friend nearby
+  node fastsend.js friend add-nick <nick>
   node fastsend.js friend list [--json]
   node fastsend.js friend invites
   node fastsend.js friend ping <id|FSU-...|nome>
@@ -153,10 +164,14 @@ async function friendServe() {
   const endpoints = await buildControlEndpoints(port, opt('public-host'));
   const autoAccept = hasFlag('auto-accept');
   const prompt = autoAccept ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
+  const nickToken = crypto.randomBytes(16);
+  await addInviteToken(nickToken, defaultProfilePath());
+  const beacon = startNicknameBeacon(profile, nickToken.toString('hex'), port);
   const server = await startControlServer({
     port,
     endpoints,
     profilePath: defaultProfilePath(),
+    roomLookup: (code) => findRoom(code),
     onFriendRequest: autoAccept
       ? undefined
       : async (peer) => {
@@ -175,11 +190,13 @@ async function friendServe() {
   console.log(`Perfil    : ${profile.nickname} (${shortId(profile.id)})`);
   console.log(`Porta     : ${port} — ${autoAccept ? 'aceitação automática' : 'confirmação no terminal'}.`);
   console.log(`Endereços : ${endpoints.map((e) => `${e.host}:${e.port}`).join(', ')}`);
+  console.log('Nick anunciado na rede local para pedidos por nick.');
   console.log('Ctrl+C para sair.\n');
 
   const shutdown = () => {
     console.log('\nEncerrando serviço de amizade...');
     prompt?.close();
+    beacon.close();
     server.close();
     process.exit(0);
   };
@@ -203,6 +220,47 @@ async function friendAdd() {
   console.log(`Avatar  : ${contact.avatar}`);
   console.log(`Chave   : ${ctrlKeyId(Buffer.from(contact.secret, 'hex'))}`);
   console.log(`Endereços: ${contact.endpoints.map((e) => `${e.host}:${e.port}`).join(', ') || '—'}`);
+}
+
+async function friendNearby() {
+  const peers = await listenNearby(Number(opt('wait', 5000)) || 5000);
+  console.log(`=== Pessoas por perto (${peers.length}) ===`);
+  if (!peers.length) {
+    console.log('Ninguém encontrado. Deixe "friend serve" rodando no outro PC, na mesma rede.');
+    return;
+  }
+  for (const p of peers) {
+    console.log(`\n${p.name}  [${shortId(p.id)}]`);
+    console.log(`  Endereço: ${p.endpoints.map((e) => `${e.host}:${e.port}`).join(', ')}`);
+  }
+  console.log('\nUse: node fastsend.js friend add-nick "<nick>"');
+}
+
+async function friendAddNick() {
+  const query = args[2];
+  if (!query) throw new Error('Informe o nick: node fastsend.js friend add-nick <nick>');
+  const peers = await listenNearby(Number(opt('wait', 5000)) || 5000);
+  const peer = peers.find((p) => p.name.toLowerCase() === String(query).toLowerCase())
+    ?? peers.find((p) => p.name.toLowerCase().includes(String(query).toLowerCase()));
+  if (!peer) throw new Error(`Ninguém com o nick "${query}" foi encontrado na rede local.`);
+
+  const profile = await getProfile(defaultProfilePath());
+  const port = controlPort();
+  const endpoints = await buildControlEndpoints(port, opt('public-host'));
+  const contact = await sendFriendRequest({
+    invite: {
+      id: peer.id,
+      name: peer.name,
+      avatar: peer.avatar,
+      port: peer.port,
+      endpoints: peer.endpoints,
+      token: Buffer.from(peer.token, 'hex'),
+    },
+    profile,
+    endpoints,
+  });
+  await addOrUpdateContact(contact, defaultProfilePath());
+  console.log(`Pedido aceito! ${contact.name} (${shortId(contact.id)}) foi adicionado.`);
 }
 
 async function friendList() {
@@ -261,6 +319,32 @@ async function friendPing() {
     : `● offline — ${result.message}`);
 }
 
+async function resolveRoomInput(input) {
+  const raw = String(input ?? '').trim().toUpperCase();
+  if (raw.startsWith('FS-')) return raw;
+  if (!isRoomCode(raw)) throw new Error('Informe uma sala de 6 caracteres ou um código FS-....');
+  const code = normalizeRoomCode(raw);
+
+  const saved = await findRoom(code);
+  if (saved) return saved;
+
+  const lan = await listenForRoom(code, 5000);
+  if (lan) {
+    await saveRoom(code, lan);
+    return lan;
+  }
+
+  const profile = await getProfile(defaultProfilePath());
+  for (const contact of profile.contacts) {
+    const found = await requestRoom({ contact, code });
+    if (found) {
+      await saveRoom(code, found);
+      return found;
+    }
+  }
+  throw new Error(`Não encontrei a sala ${code}. Mantenha o host aberto.`);
+}
+
 async function main() {
   if (!cmd || cmd === '--help' || cmd === '-h') {
     usage();
@@ -295,6 +379,8 @@ async function main() {
     if (sub === 'invite') await friendInvite();
     else if (sub === 'serve' || sub === 'listen') await friendServe();
     else if (sub === 'add') await friendAdd();
+    else if (sub === 'nearby') await friendNearby();
+    else if (sub === 'add-nick') await friendAddNick();
     else if (sub === 'list') await friendList();
     else if (sub === 'invites') await friendInvites();
     else if (sub === 'remove' || sub === 'rm') await friendRemove();
@@ -315,25 +401,29 @@ async function main() {
     const ips = lanIps();
     const endpoints = ips.map((ip) => ({ host: ip.address, port }));
     const code = buildCode({ key, port, endpoints, chunkSizeMB });
+    const roomCode = await saveRoom(newRoomCode(), code);
 
     await startUi(uiPort);
-    setStatus({ share: code, code });
+    setStatus({ share: roomCode, code, roomCode });
+    const beacon = startRoomBeacon(roomCode, code);
 
     const server = await startSender({ file, port, key, chunkSize, update: setStatus });
 
-    console.log('\n=== FastSend: convite criado ===');
+    console.log('\n=== FastSend: sala criada ===');
+    console.log(`SALA (6 caracteres): ${roomCode}`);
+    console.log(`Código FS-... completo: ${code}\n`);
     console.log(`Arquivo : ${path.resolve(file)}`);
     console.log(`Chunks  : ${chunkSizeMB.toFixed(0)} MB`);
     console.log(`Interface: http://127.0.0.1:${uiPort}`);
     console.log('\nEndereços que entrei no convite:');
     for (const ip of ips) console.log(`  [${ip.name}] ${ip.address}:${port}`);
-    console.log('\nCÓDIGO PARA MANDAR AO OUTRO PC:\n');
-    console.log('  ' + code + '\n');
-    console.log('O outro PC roda: node fastsend.js join "<codigo>" "<destino>"');
-    console.log('\nLibere a porta no firewall e deixe esta janela aberta. Ctrl+C para sair.\n');
+    console.log('O outro PC roda: node fastsend.js join "' + roomCode + '" "<destino>"');
+    console.log('Na mesma rede a sala é encontrada automaticamente. Fora dela, use Tailscale/DDNS.\n');
+    console.log('Libere a porta no firewall e deixe esta janela aberta. Ctrl+C para sair.\n');
 
     const shutdown = async () => {
       console.log('\nEncerrando...');
+      beacon.close();
       server.close();
       await stopUi();
       process.exit(0);
@@ -353,12 +443,13 @@ async function main() {
       );
     }
 
-    if (String(input).trim().toUpperCase().startsWith('FS-')) {
-      const invite = parseCode(input);
+    if (String(input).trim().toUpperCase().startsWith('FS-') || isRoomCode(input)) {
+      const fullCode = await resolveRoomInput(input);
+      const invite = parseCode(fullCode);
       await runReceiver({
         target: { key: invite.key, endpoints: invite.endpoints },
         output,
-        label: `convite ${invite.endpoints.map((e) => e.host).join(', ')}`,
+        label: `sala ${invite.endpoints.map((e) => e.host).join(', ')}`,
       });
     } else {
       await runReceiver({ share: input, output, label: input });

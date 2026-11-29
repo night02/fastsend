@@ -15,6 +15,8 @@ internal sealed class MainForm : Form
     private readonly TransferGate _gate = new();
     private readonly ProfileStore _store;
     private readonly LocalSettings _settings;
+    private readonly RoomStore _rooms;
+    private readonly DiscoveryService _discovery;
     private readonly FriendService _friends;
     private NotifyIcon _tray = null!;
     private bool _allowClose;
@@ -24,6 +26,8 @@ internal sealed class MainForm : Form
     private bool _updating;
     private string _avatarColor = Design.Accent.Name;
     private (string Code, string Destination, string From)? _queuedDownload;
+    private string? _currentFullInvite;
+    private string? _currentRoomCode;
 
     private readonly StatusChip _chipStatus;
     private readonly StatusChip _chipUpdate;
@@ -62,6 +66,8 @@ internal sealed class MainForm : Form
     private readonly Button _create;
     private readonly TextBox _code;
     private readonly Button _copyCode;
+    private readonly Button _copyFullCode;
+    private readonly Label _roomHint;
 
     private readonly TextBox _recvCode;
     private readonly TextBox _dest;
@@ -71,6 +77,9 @@ internal sealed class MainForm : Form
     private readonly Button _download;
 
     private readonly ContactList _contacts;
+    private readonly ContactList _nearby;
+    private readonly TextBox _nickFilter;
+    private readonly Button _nickSearch;
     private readonly TextBox _friendCode;
     private readonly Label _friendStatus;
     private readonly Button _addFriend;
@@ -107,6 +116,7 @@ internal sealed class MainForm : Form
     {
         _store = new ProfileStore();
         _settings = LocalSettings.Load();
+        _rooms = new RoomStore();
         _avatarColor = _store.Profile.AvatarColor;
 
         Text = "FastSend";
@@ -242,7 +252,7 @@ internal sealed class MainForm : Form
         });
         localCard.Controls.Add(new Label
         {
-            Text = "Convites FSF-... viram amigos.\nEnvie só arquivos seus.",
+            Text = "Nick na LAN ou FSF-... por QR.\nEnvie só arquivos seus.",
             Font = Design.Ui(8.5f),
             ForeColor = Design.Faint,
             BackColor = Design.Panel,
@@ -265,7 +275,7 @@ internal sealed class MainForm : Form
 
         // ---------- Conteúdo ----------
         var content = new ContentHost { Dock = DockStyle.Fill, AutoScroll = true };
-        content.AutoScrollMinSize = new Size(1056, 760);
+        content.AutoScrollMinSize = new Size(1056, 900);
         Controls.Add(content);
 
         // Ordem de encaixe (da maior para a menor prioridade): topo, lateral,
@@ -372,34 +382,41 @@ internal sealed class MainForm : Form
         _codeCard = MakeCard(28, 488, 1000, 92);
         _codeCard.Controls.Add(new Label
         {
-            Text = "CONVITE GERADO",
+            Text = "SALA GERADA",
             Font = Design.Ui(9, FontStyle.Bold),
             ForeColor = Design.Accent,
             BackColor = Design.Panel,
             Location = new Point(24, 12),
             Size = new Size(220, 18),
         });
-        _codeCard.Controls.Add(new Label
+        _roomHint = new Label
         {
-            Text = "Mande este código para a outra pessoa.",
+            Text = "Mande só os 6 caracteres. O código FS-... completo continua aceito.",
             Font = Design.Ui(9.5f),
             ForeColor = Design.Muted,
             BackColor = Design.Panel,
             Location = new Point(252, 12),
-            Size = new Size(500, 18),
-        });
-        _code = MakeInput(24, 40, 820, Design.FieldHeight);
+            Size = new Size(720, 18),
+        };
+        _codeCard.Controls.Add(_roomHint);
+        _code = MakeInput(24, 40, 520, Design.FieldHeight);
         _code.Font = Design.Mono(Design.FieldFontSize);
         _code.TextAlign = HorizontalAlignment.Center;
         _codeCard.Controls.Add(_code);
-        _copyCode = MakeButton("Copiar", 856, 40, 120, Design.FieldHeight);
+        _copyCode = MakeButton("Copiar sala", 556, 40, 130, Design.FieldHeight);
         _copyCode.Click += (_, _) => TryCopy(_code.Text);
         _codeCard.Controls.Add(_copyCode);
+        _copyFullCode = MakeButton("Copiar FS-...", 696, 40, 140, Design.FieldHeight);
+        _copyFullCode.Click += (_, _) => TryCopy(_currentFullInvite ?? _code.Text);
+        _codeCard.Controls.Add(_copyFullCode);
+        var showRoomQr = MakeButton("QR", 846, 40, 130, Design.FieldHeight);
+        showRoomQr.Click += ShowRoomQr_Click;
+        _codeCard.Controls.Add(showRoomQr);
         content.Controls.Add(_codeCard);
 
         // Recebimento
         _recvCard = MakeCard(28, 140, 1000, 370);
-        _recvCard.Controls.Add(MakeCardHead("01", "Entrar com convite", "Cole o FS-... recebido e escolha onde salvar.", "DOWNLOAD", 1000));
+        _recvCard.Controls.Add(MakeCardHead("01", "Entrar na sala", "Cole a sala de 6 caracteres (ou FS-...) e escolha onde salvar.", "DOWNLOAD", 1000));
         _recvCode = MakeInput(24, 76, 760, Design.FieldHeight);
         _recvCode.Font = Design.Mono(Design.FieldFontSize);
         _recvCode.TextAlign = HorizontalAlignment.Center;
@@ -447,11 +464,16 @@ internal sealed class MainForm : Form
         content.Controls.Add(_recvCard);
 
         // Amigos
-        _friendsCard = MakeCard(28, 140, 1000, 470);
-        _friendsCard.Controls.Add(MakeCardHead("02", "Sua rede local", "Contatos por código/QR, sem servidor.", "P2P", 1000));
-        _contacts = new ContactList { Location = new Point(24, 72), Size = new Size(600, 372) };
+        _friendsCard = MakeCard(28, 140, 1000, 520);
+        _friendsCard.Controls.Add(MakeCardHead("02", "Sua rede local", "Por nick na LAN ou por código/QR. Sem servidor.", "P2P", 1000));
+        _friendsCard.Controls.Add(MakeFieldLabel("CONTATOS", 24, 68, 600));
+        _contacts = new ContactList { Location = new Point(24, 92), Size = new Size(600, 210) };
         _contacts.SelectedIndexChanged += Contact_SelectedIndexChanged;
         _friendsCard.Controls.Add(_contacts);
+        _friendsCard.Controls.Add(MakeFieldLabel("PESSOAS POR PERTO · MESMA REDE", 24, 310, 600));
+        _nearby = new ContactList { Location = new Point(24, 334), Size = new Size(600, 166) };
+        _nearby.SelectedIndexChanged += Nearby_SelectedIndexChanged;
+        _friendsCard.Controls.Add(_nearby);
         _makeFriendInvite = MakeButton("Gerar meu convite + QR", 644, 76, 332, 44, true);
         _makeFriendInvite.Click += MakeFriendInvite_Click;
         _friendsCard.Controls.Add(_makeFriendInvite);
@@ -463,14 +485,25 @@ internal sealed class MainForm : Form
         _friendsCard.Controls.Add(removeFriend);
         _friendStatus = new Label
         {
-            Text = "Selecione um contato para enviar arquivos.",
+            Text = "Selecione um contato ou alguém por perto.",
             Font = Design.Ui(9.5f),
             ForeColor = Design.Muted,
             BackColor = Design.Panel,
-            Location = new Point(644, 250),
-            Size = new Size(332, 174),
+            Location = new Point(644, 242),
+            Size = new Size(332, 76),
         };
         _friendsCard.Controls.Add(_friendStatus);
+        _friendsCard.Controls.Add(MakeFieldLabel("PEDIDO POR NICK", 644, 310, 332));
+        _nickFilter = MakeInput(644, 334, 196, 44);
+        _nickFilter.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter) { AddByNick_Click(this, EventArgs.Empty); e.SuppressKeyPress = true; }
+        };
+        _nickFilter.TextChanged += (_, _) => RefreshNearby();
+        _friendsCard.Controls.Add(_nickFilter);
+        _nickSearch = MakeButton("Adicionar", 848, 334, 128, 44, true);
+        _nickSearch.Click += AddByNick_Click;
+        _friendsCard.Controls.Add(_nickSearch);
         _resendFriend = MakeButton("Reenviar pedido", 644, 430, 160, 34);
         _resendFriend.Click += ResendFriend_Click;
         _friendsCard.Controls.Add(_resendFriend);
@@ -479,7 +512,7 @@ internal sealed class MainForm : Form
         _friendsCard.Controls.Add(_checkFriend);
         content.Controls.Add(_friendsCard);
 
-        _addFriendCard = MakeCard(28, 622, 1000, 114);
+        _addFriendCard = MakeCard(28, 674, 1000, 114);
         _addFriendCard.Controls.Add(new Label
         {
             Text = "ADICIONAR AMIGO",
@@ -596,7 +629,7 @@ internal sealed class MainForm : Form
         });
         privacy.Controls.Add(new Label
         {
-            Text = "Seu ID e seu convite FSF-... são a única forma de outra pessoa te encontrar.",
+            Text = "Seu nick aparece só na sua rede. FSF-... funciona fora dela.",
             Font = Design.Ui(9),
             ForeColor = Design.Muted,
             BackColor = Design.Panel2,
@@ -691,7 +724,7 @@ internal sealed class MainForm : Form
             Size = new Size(300, 20),
         });
         _flowCard.Controls.Add(MakeFlowStep("01", "Escolha a origem", "Pasta ou arquivo que está no seu PC.", 24));
-        _flowCard.Controls.Add(MakeFlowStep("02", "Gere o convite", "Código FS-... ou amigo FSF-... por QR.", 348));
+        _flowCard.Controls.Add(MakeFlowStep("02", "Gere a sala", "Código de 6 caracteres; FS-... continua aceito.", 348));
         _flowCard.Controls.Add(MakeFlowStep("03", "Autorize e envie", "O destinatário aceita antes de qualquer conexão.", 672));
         content.Controls.Add(_flowCard);
 
@@ -754,9 +787,18 @@ internal sealed class MainForm : Form
         _recvProfile.SelectedIndex = 1;
         ApplyProfile(1);
 
-        _friends = FriendService.Start(_store, CtrlProto.ControlPort, AskFriendRequestAsync, AskConnectAsync, OnFriendInvite);
+        _discovery = DiscoveryService.Start(_store);
+        _discovery.Updated = () => Ui(RefreshNearby);
+        _friends = FriendService.Start(
+            _store,
+            CtrlProto.ControlPort,
+            AskFriendRequestAsync,
+            AskConnectAsync,
+            OnFriendInvite,
+            code => _rooms.Find(code) ?? _discovery.FindRoom(code));
         _friends.PublicHost = _settings.PublicHost;
         RefreshContacts();
+        RefreshNearby();
         RefreshProfile();
         UpdateNetworkStatus();
         SetupTray();
@@ -786,9 +828,9 @@ internal sealed class MainForm : Form
         (_eyebrow.Text, _heading.Text, _subtitle.Text) = index switch
         {
             0 => ("01 / TRANSFERÊNCIA DE ARQUIVOS", "Compartilhe sua pasta", "Gere um convite e deixe a outra pessoa baixar usando o seu upload."),
-            1 => ("02 / TRANSFERÊNCIA DE ARQUIVOS", "Baixe com segurança", "Cole o FS-... recebido e escolha onde salvar."),
-            2 => ("03 / REDE PONTO A PONTO", "Seus amigos", "Adicione contatos por código/QR e peça autorização para enviar arquivos."),
-            3 => ("04 / PERFIL LOCAL", "Seu perfil", "Nickname, avatar e ID ficam salvos somente neste PC."),
+            1 => ("02 / TRANSFERÊNCIA DE ARQUIVOS", "Entre na sala", "Cole os 6 caracteres recebidos e escolha onde salvar."),
+            2 => ("03 / REDE PONTO A PONTO", "Seus amigos", "Adicione por nick na mesma rede ou por código/QR depois autorize o envio."),
+            3 => ("04 / PERFIL LOCAL", "Crie seu perfil", "Nickname, avatar e ID ficam salvos somente neste PC."),
             _ => ("05 / SISTEMA", "Atualizações", "Build e release automáticos hospedados no GitHub."),
         };
 
@@ -1117,14 +1159,19 @@ internal sealed class MainForm : Form
             var chunk = (int)_chunk.Value;
             var root = RandomNumberGenerator.GetBytes(16);
             var inviteCode = InviteCode.Build(root, port, RemoteAccess.BuildEndpoints(port, _settings.PublicHost), chunk);
+            var roomCode = RoomCode.New();
             var bytesPerSecond = _settings.SpeedLimitMb * 1024L * 1024L;
 
             _sender = await Task.Run(() => Sender.StartAsync(source, port, root, chunk, OnStatus, bytesPerSecond, _gate));
-            await _friends.SendInviteAsync(contact, inviteCode);
+            _rooms.Add(roomCode, inviteCode);
+            _discovery.PublishRoom(roomCode, inviteCode);
+            await _friends.SendInviteAsync(contact, roomCode);
 
-            _code.Text = inviteCode;
-            TryCopy(inviteCode);
-            _friendStatus.Text = "Convite enviado para " + contact.Name + ". Aguardando download.";
+            _currentRoomCode = roomCode;
+            _currentFullInvite = inviteCode;
+            _code.Text = roomCode;
+            TryCopy(roomCode);
+            _friendStatus.Text = "Sala enviada para " + contact.Name + ". Aguardando download.";
             _friendStatus.ForeColor = Design.Success;
             AppDialog.Show(contact.Name + " autorizou e recebeu o convite. O download vai começar dele.", "FastSend");
         }
@@ -1152,6 +1199,132 @@ internal sealed class MainForm : Form
         _store.Remove(contact.Id);
         RefreshContacts();
         _friendStatus.Text = contact.Name + " removido.";
+    }
+
+    private void Nearby_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (_nearby.SelectedItem is not Contact contact) return;
+        _friendStatus.Text = contact.Name + " está por perto. Clique em Adicionar para mandar o pedido.";
+        _nickFilter.Text = contact.Name;
+    }
+
+    private void RefreshNearby()
+    {
+        if (IsDisposed || _nearby.IsDisposed) return;
+        var filter = _nickFilter?.Text?.Trim() ?? "";
+        var peers = _discovery.Peers
+            .Where(p => filter.Length == 0 || p.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            .Select(p => new Contact(
+                p.Id,
+                p.Name,
+                p.Avatar,
+                p.Endpoints,
+                p.Token,
+                p.LastSeen,
+                CtrlProto.KeyId(p.Token)))
+            .ToList();
+
+        Ui(() =>
+        {
+            if (_nearby.IsDisposed) return;
+            _nearby.BeginUpdate();
+            _nearby.Items.Clear();
+            _nearby.Items.AddRange(peers.Cast<object>().ToArray());
+            _nearby.EndUpdate();
+        });
+    }
+
+    private async void AddByNick_Click(object? sender, EventArgs e)
+    {
+        if (_busy || _updating) return;
+        var query = _nickFilter.Text.Trim();
+        if (query.Length == 0 && _nearby.SelectedItem is Contact selected) query = selected.Name;
+        if (query.Length == 0)
+        {
+            AppDialog.Show("Digite o nick da pessoa por perto.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        var invite = _discovery.FindPeer(query);
+        if (invite is null || invite.Endpoints.Count == 0)
+        {
+            _friendStatus.Text = "Ninguém com esse nick foi encontrado na rede local.";
+            _friendStatus.ForeColor = Design.Warn;
+            return;
+        }
+
+        _busy = true;
+        _nickSearch.Enabled = false;
+        _nickSearch.Text = "Enviando...";
+        _friendStatus.Text = "Pedido enviado para " + invite.Name + ".";
+        _friendStatus.ForeColor = Design.Warn;
+        try
+        {
+            var peer = await Task.Run(() => _friends.SendFriendRequestAsync(invite));
+            RefreshContacts();
+            _friendStatus.Text = "Você e " + peer.Nickname + " agora são amigos.";
+            _friendStatus.ForeColor = Design.Success;
+            AppDialog.Show("Pedido aceito! " + peer.Nickname + " foi adicionado.", "FastSend");
+        }
+        catch (Exception ex)
+        {
+            Fail(ex, "Erro ao mandar pedido por nick");
+            _friendStatus.Text = ex.Message;
+            _friendStatus.ForeColor = Design.Danger;
+        }
+        finally
+        {
+            _busy = false;
+            _nickSearch.Enabled = true;
+            _nickSearch.Text = "Adicionar";
+        }
+    }
+
+    private void ShowRoomQr_Click(object? sender, EventArgs e)
+    {
+        var code = _currentRoomCode;
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            AppDialog.Show("Crie uma sala primeiro.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        using var form = new QrForm(code, "Sala FastSend");
+        form.ShowDialog(this);
+    }
+
+    private async Task<string> ResolveInviteAsync(string input)
+    {
+        var text = (input ?? "").Trim().ToUpperInvariant();
+        if (text.StartsWith("FS-", StringComparison.Ordinal)) return text;
+        if (!RoomCode.IsValid(text))
+            throw new FormatException("Use a sala de 6 caracteres ou um código FS-... completo.");
+
+        var found = _rooms.Find(text) ?? _discovery.FindRoom(text);
+        if (found is not null) return found;
+
+        // Pergunta na rede local e espera o anúncio do host por alguns segundos.
+        _discovery.QueryRoom(text);
+        for (var i = 0; i < 16; i++)
+        {
+            await Task.Delay(250);
+            found = _discovery.FindRoom(text);
+            if (found is not null)
+            {
+                _rooms.Add(text, found);
+                return found;
+            }
+        }
+
+        // Para amigos salvos (inclusive Tailscale), o convite completo vem pelo canal criptografado.
+        foreach (var contact in _store.Contacts)
+        {
+            found = await _friends.RequestRoomAsync(contact, text);
+            if (found is null) continue;
+            _rooms.Add(text, found);
+            return found;
+        }
+
+        throw new IOException("Sala não encontrada. Peça ao host para manter o app aberto.");
     }
 
     private Task<bool> AskFriendRequestAsync(LocalProfile peer)
@@ -1319,14 +1492,19 @@ internal sealed class MainForm : Form
             var chunk = (int)_chunk.Value;
             var root = RandomNumberGenerator.GetBytes(16);
             var inviteCode = InviteCode.Build(root, port, RemoteAccess.BuildEndpoints(port, _settings.PublicHost), chunk);
+            var roomCode = RoomCode.New();
             var bytesPerSecond = _settings.SpeedLimitMb * 1024L * 1024L;
 
             _sender?.Dispose();
             _sender = await Task.Run(() => Sender.StartAsync(source, port, root, chunk, OnStatus, bytesPerSecond, _gate));
 
-            _code.Text = inviteCode;
-            TryCopy(inviteCode);
-            AppDialog.Show("Convite criado e copiado!\nMande o código para a outra pessoa.", "FastSend");
+            _rooms.Add(roomCode, inviteCode);
+            _discovery.PublishRoom(roomCode, inviteCode);
+            _currentRoomCode = roomCode;
+            _currentFullInvite = inviteCode;
+            _code.Text = roomCode;
+            TryCopy(roomCode);
+            AppDialog.Show("Sala criada e copiada!\nMande os 6 caracteres para a outra pessoa.", "FastSend");
         }
         catch (Exception ex)
         {
@@ -1369,7 +1547,8 @@ internal sealed class MainForm : Form
         _chipStatus.DotColor = Design.Accent2;
         try
         {
-            var invite = InviteCode.Parse(code);
+            var fullCode = await ResolveInviteAsync(code);
+            var invite = InviteCode.Parse(fullCode);
             await Task.Run(() => Receiver.RunAsync(invite, destination, (int)_workers.Value, _force.Checked, OnStatus, _gate));
             AppDialog.Show("Download concluído e verificado!" + (requestedBy is null ? "" : " De " + requestedBy + "."), "FastSend");
         }
@@ -1633,6 +1812,7 @@ internal sealed class MainForm : Form
         }
 
         _sender?.Dispose();
+        _discovery?.Dispose();
         _friends?.Dispose();
         if (_tray is not null)
         {
