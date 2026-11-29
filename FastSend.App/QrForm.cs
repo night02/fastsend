@@ -40,6 +40,7 @@ internal sealed class QrForm : Form
             BackColor = Design.Bg,
             ForeColor = Design.Text,
             Font = Design.Mono(10.5f),
+            TextAlign = HorizontalAlignment.Center,
             Multiline = true,
             ReadOnly = true,
             Text = code,

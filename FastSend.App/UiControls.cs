@@ -792,6 +792,7 @@ internal sealed class DarkNumberBox : Control
         _text.BackColor = Design.Bg;
         _text.ForeColor = Design.Text;
         _text.Font = Font;
+        _text.TextAlign = HorizontalAlignment.Center;
         _text.Size = new Size(60, 20);
         _text.TextChanged += (_, _) =>
         {
@@ -1051,7 +1052,7 @@ internal sealed class DarkCombo : Control
         TextRenderer.DrawText(e.Graphics, SelectedText, Font,
             new Rectangle(12, 0, Math.Max(1, Width - 46), Height),
             Enabled ? ForeColor : Design.Faint,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
 
         var cx = Width - 22;
         var cy = Height / 2;
@@ -1142,7 +1143,7 @@ internal sealed class DarkCombo : Control
                 TextRenderer.DrawText(e.Graphics, _owner.Items[i], _owner.Font,
                     new Rectangle(row.X + 10, row.Y, row.Width - 10, row.Height),
                     i == _owner.SelectedIndex ? Design.TextStrong : Design.Muted,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                 if (i < _owner.Items.Count - 1)
                 {
                     using var line = new Pen(Color.FromArgb(18, 255, 255, 255));

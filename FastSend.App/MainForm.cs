@@ -321,13 +321,13 @@ internal sealed class MainForm : Form
         pickFile.Click += PickFile_Click;
         _sendCard.Controls.Add(pickFile);
 
-        _sendCard.Controls.Add(MakeFieldLabel("Porta", 24, 126));
+        _sendCard.Controls.Add(MakeFieldLabel("Porta", 24, 126, 110));
         _port = MakeNumber(24, 150, 110, Design.FieldHeight, 7777, 1024, 65535);
         _sendCard.Controls.Add(_port);
-        _sendCard.Controls.Add(MakeFieldLabel("Chunk (MB)", 150, 126));
+        _sendCard.Controls.Add(MakeFieldLabel("Chunk (MB)", 150, 126, 110));
         _chunk = MakeNumber(150, 150, 110, Design.FieldHeight, 32, 1, 255);
         _sendCard.Controls.Add(_chunk);
-        _sendCard.Controls.Add(MakeFieldLabel("Perfil de conexão", 286, 126));
+        _sendCard.Controls.Add(MakeFieldLabel("Perfil de conexão", 286, 126, 260));
         _profile = MakeCombo(286, 150, 260, Design.FieldHeight);
         _profile.Items.AddRange(new object[] { "LAN / Gigabit", "500 Mbps (recomendado)", "Internet instável" });
         _sendCard.Controls.Add(_profile);
@@ -343,11 +343,11 @@ internal sealed class MainForm : Form
         };
         _sendCard.Controls.Add(_hint);
 
-        _sendCard.Controls.Add(MakeFieldLabel("Endereço público / DDNS (opcional)", 24, 206, 300));
+        _sendCard.Controls.Add(MakeFieldLabel("Endereço público / DDNS (opcional)", 24, 206, 320));
         _publicHost = MakeInput(24, 230, 320, Design.FieldHeight);
         _publicHost.Text = _settings.PublicHost;
         _sendCard.Controls.Add(_publicHost);
-        _sendCard.Controls.Add(MakeFieldLabel("Limite MB/s", 360, 206));
+        _sendCard.Controls.Add(MakeFieldLabel("Limite MB/s", 345, 206, 120));
         _speedLimit = MakeNumber(360, 230, 90, Design.FieldHeight, _settings.SpeedLimitMb, 0, 1024);
         _sendCard.Controls.Add(_speedLimit);
         _testConnection = MakeButton("Testar conexão", 464, 230, 150, Design.FieldHeight);
@@ -390,6 +390,7 @@ internal sealed class MainForm : Form
         });
         _code = MakeInput(24, 40, 820, Design.FieldHeight);
         _code.Font = Design.Mono(Design.FieldFontSize);
+        _code.TextAlign = HorizontalAlignment.Center;
         _codeCard.Controls.Add(_code);
         _copyCode = MakeButton("Copiar", 856, 40, 120, Design.FieldHeight);
         _copyCode.Click += (_, _) => TryCopy(_code.Text);
@@ -401,12 +402,13 @@ internal sealed class MainForm : Form
         _recvCard.Controls.Add(MakeCardHead("01", "Entrar com convite", "Cole o FS-... recebido e escolha onde salvar.", "DOWNLOAD", 1000));
         _recvCode = MakeInput(24, 76, 760, Design.FieldHeight);
         _recvCode.Font = Design.Mono(Design.FieldFontSize);
+        _recvCode.TextAlign = HorizontalAlignment.Center;
         _recvCard.Controls.Add(_recvCode);
         var paste = MakeButton("Colar", 796, 76, 180, Design.FieldHeight);
         paste.Click += Paste_Click;
         _recvCard.Controls.Add(paste);
 
-        _recvCard.Controls.Add(MakeFieldLabel("Salvar em", 24, 130));
+        _recvCard.Controls.Add(MakeFieldLabel("Salvar em", 24, 130, 620));
         _dest = MakeInput(24, 154, 620, Design.FieldHeight);
         _recvCard.Controls.Add(_dest);
         var pickDest = MakeButton("Escolher pasta", 656, 154, 140, Design.FieldHeight);
@@ -423,10 +425,10 @@ internal sealed class MainForm : Form
         };
         _recvCard.Controls.Add(_force);
 
-        _recvCard.Controls.Add(MakeFieldLabel("Conexões", 24, 214));
+        _recvCard.Controls.Add(MakeFieldLabel("Conexões", 24, 214, 110));
         _workers = MakeNumber(24, 238, 110, Design.FieldHeight, 12, 1, 32);
         _recvCard.Controls.Add(_workers);
-        _recvCard.Controls.Add(MakeFieldLabel("Perfil", 150, 214));
+        _recvCard.Controls.Add(MakeFieldLabel("Perfil", 150, 214, 280));
         _recvProfile = MakeCombo(150, 238, 280, Design.FieldHeight);
         _recvProfile.Items.AddRange(new object[] { "LAN / Gigabit", "500 Mbps (recomendado)", "Internet instável" });
         _recvCard.Controls.Add(_recvProfile);
@@ -489,6 +491,7 @@ internal sealed class MainForm : Form
         });
         _friendCode = MakeInput(24, 40, 700, Design.FieldHeight);
         _friendCode.Font = Design.Mono(Design.FieldFontSize);
+        _friendCode.TextAlign = HorizontalAlignment.Center;
         _addFriendCard.Controls.Add(_friendCode);
         _addFriend = MakeButton("Enviar pedido", 740, 40, 236, Design.FieldHeight, true);
         _addFriend.Click += AddFriend_Click;
@@ -507,8 +510,9 @@ internal sealed class MainForm : Form
             Font = Design.Ui(22, FontStyle.Bold),
         };
         _profileCard.Controls.Add(_avatar);
-        _profileCard.Controls.Add(MakeFieldLabel("Nickname", 164, 84));
+        _profileCard.Controls.Add(MakeFieldLabel("Nickname", 164, 84, 360));
         _nickname = MakeInput(164, 110, 360, Design.FieldHeight);
+        _nickname.TextAlign = HorizontalAlignment.Center;
         _nickname.Text = _store.Profile.Nickname;
         _profileCard.Controls.Add(_nickname);
         _profileId = new Label
@@ -521,7 +525,7 @@ internal sealed class MainForm : Form
             Size = new Size(360, 30),
         };
         _profileCard.Controls.Add(_profileId);
-        _profileCard.Controls.Add(MakeFieldLabel("Cor do avatar", 164, 212));
+        _profileCard.Controls.Add(MakeFieldLabel("Cor do avatar", 164, 212, 390));
         for (var i = 0; i < AvatarPalette.Length; i++)
         {
             var color = AvatarPalette[i];
@@ -1735,6 +1739,7 @@ internal sealed class MainForm : Form
         BackColor = Design.Panel,
         Location = new Point(x, y),
         Size = new Size(w, 20),
+        TextAlign = ContentAlignment.MiddleCenter,
     };
 
     private static TextBox MakeInput(int x, int y, int w, int h = Design.FieldHeight) => new DarkInput
