@@ -61,7 +61,7 @@ test/cli-test.mjs       → CLI send/join
 test/cli-parity-test.mjs→ perfil, FSF-, handshake FCTRL e amigos CLI <-> desktop
 UI smoke                → 5 seções, diálogos, pausa, teste de rede, pixel audit e resize
 Campos                  → altura/fonte uniformes, lista do seletor maior, spinners maiores
-Release v0.3.3          → workflow OK, checksum publicado, campos uniformizados
+Release v0.3.3          → workflow OK, checksum publicado, campos uniformizados, auto-install v0.3.2 -> v0.3.3 validado
 ```
 
 ## Amigos, QR e autorização de conexão
