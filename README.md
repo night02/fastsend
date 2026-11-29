@@ -59,7 +59,7 @@ test/local-test.mjs     → envio/recebimento real Node <-> C#
 test/cli-test.mjs       → CLI send/join
 test/cli-parity-test.mjs→ perfil, FSF-, handshake FCTRL e amigos CLI <-> desktop
 UI smoke                → 5 seções, diálogos, pausa, teste de rede, pixel audit e resize
-Release v0.2.2          → workflow OK, auto-install v0.2.1 -> v0.2.2
+Release v0.3.0          → workflow OK, checksum publicado, auto-install v0.2.2 -> v0.3.0 validado
 ```
 
 ## Amigos, QR e autorização de conexão
