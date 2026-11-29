@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace FastSend.App;
 
@@ -590,7 +592,7 @@ internal sealed class CardHead : Control
     }
 }
 
-internal sealed class DarkInput : TextBox
+internal class DarkInput : TextBox
 {
     public DarkInput()
     {
@@ -612,6 +614,132 @@ internal sealed class DarkInput : TextBox
         using var path = UiShapes.RoundedRect(rect, Design.RadiusSm);
         using var pen = new Pen(!Enabled ? Design.Faint : Focused ? Design.Accent : Design.Border, 1.4f);
         g.DrawPath(pen, path);
+    }
+}
+
+/// <summary>Campo que aceita arrastar arquivos/pastas do Windows Explorer.</summary>
+internal sealed class DropInput : DarkInput
+{
+    private const int WmDropFiles = 0x0233;
+    private const int WsExAcceptFiles = 0x00000010;
+    private bool _dragActive;
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint DragQueryFile(IntPtr hDrop, uint index, StringBuilder? buffer, uint capacity);
+
+    [DllImport("shell32.dll")]
+    private static extern void DragFinish(IntPtr hDrop);
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string Cue { get; set; } = "Arraste aqui";
+
+    public event EventHandler<string[]>? PathsDropped;
+
+    public DropInput()
+    {
+        AllowDrop = true;
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var parameters = base.CreateParams;
+            parameters.ExStyle |= WsExAcceptFiles;
+            return parameters;
+        }
+    }
+
+    private static bool HasFiles(DragEventArgs e) => e.Data?.GetDataPresent(DataFormats.FileDrop) == true;
+
+    private static string[] ReadDropFiles(IntPtr hDrop)
+    {
+        var count = (int)DragQueryFile(hDrop, uint.MaxValue, null, 0);
+        if (count <= 0) return Array.Empty<string>();
+        var paths = new string[count];
+        for (var i = 0; i < count; i++)
+        {
+            var length = (int)DragQueryFile(hDrop, (uint)i, null, 0);
+            var buffer = new StringBuilder(length + 2);
+            DragQueryFile(hDrop, (uint)i, buffer, (uint)buffer.Capacity);
+            paths[i] = buffer.ToString();
+        }
+        return paths;
+    }
+
+    protected override void OnDragEnter(DragEventArgs e)
+    {
+        if (HasFiles(e))
+        {
+            e.Effect = DragDropEffects.Copy;
+            _dragActive = true;
+            Invalidate();
+            return;
+        }
+        base.OnDragEnter(e);
+    }
+
+    protected override void OnDragOver(DragEventArgs e)
+    {
+        if (HasFiles(e))
+        {
+            e.Effect = DragDropEffects.Copy;
+            return;
+        }
+        base.OnDragOver(e);
+    }
+
+    protected override void OnDragLeave(EventArgs e)
+    {
+        _dragActive = false;
+        Invalidate();
+        base.OnDragLeave(e);
+    }
+
+    protected override void OnDragDrop(DragEventArgs e)
+    {
+        _dragActive = false;
+        Invalidate();
+        if (HasFiles(e) && e.Data?.GetData(DataFormats.FileDrop) is string[] paths && paths.Length > 0)
+            PathsDropped?.Invoke(this, paths);
+        base.OnDragDrop(e);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WmDropFiles)
+        {
+            var drop = m.WParam;
+            try
+            {
+                var paths = ReadDropFiles(drop);
+                if (paths.Length > 0) PathsDropped?.Invoke(this, paths);
+            }
+            finally
+            {
+                DragFinish(drop);
+                m.Result = IntPtr.Zero;
+            }
+            return;
+        }
+
+        base.WndProc(ref m);
+        if (m.Msg != 0x000F || Width <= 0 || Height <= 0) return; // WM_PAINT
+        using var g = Graphics.FromHwnd(Handle);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+        if (_dragActive)
+        {
+            using var path = UiShapes.RoundedRect(rect, Design.RadiusSm);
+            using var pen = new Pen(Design.Accent, 2f);
+            g.DrawPath(pen, path);
+        }
+        if (TextLength == 0 && !string.IsNullOrWhiteSpace(Cue))
+        {
+            TextRenderer.DrawText(g, Cue, Design.Ui(Design.FieldFontSize),
+                new Rectangle(Padding.Left, 0, Width - Padding.Left - Padding.Right, Height),
+                Design.Faint, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        }
     }
 }
 

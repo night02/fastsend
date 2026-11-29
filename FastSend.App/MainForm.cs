@@ -54,7 +54,7 @@ internal sealed class MainForm : Form
     private readonly DesignPanel _historyCard;
     private readonly DesignPanel _progressCard;
 
-    private readonly TextBox _source;
+    private readonly DropInput _source;
     private readonly DarkNumberBox _port;
     private readonly DarkNumberBox _chunk;
     private readonly DarkCombo _profile;
@@ -70,7 +70,7 @@ internal sealed class MainForm : Form
     private readonly Label _roomHint;
 
     private readonly TextBox _recvCode;
-    private readonly TextBox _dest;
+    private readonly DropInput _dest;
     private readonly DarkNumberBox _workers;
     private readonly DarkCombo _recvProfile;
     private readonly DarkCheckBox _force;
@@ -321,9 +321,10 @@ internal sealed class MainForm : Form
 
         // Envio
         _sendCard = MakeCard(28, 140, 1000, 336);
-        _sendCard.Controls.Add(MakeCardHead("01", "Origem da transferência", "O host é quem está com o arquivo.", "PASTA / ARQUIVO", 1000));
-        _source = MakeInput(24, 72, 660, Design.FieldHeight);
+        _sendCard.Controls.Add(MakeCardHead("01", "Origem da transferência", "Arraste o item aqui ou escolha pelos botões.", "PASTA / ARQUIVO", 1000));
+        _source = MakeDropInput(24, 72, 660, Design.FieldHeight, "Arraste a pasta ou o arquivo aqui");
         _source.ReadOnly = true;
+        _source.PathsDropped += (_, paths) => ApplyDroppedSource(paths);
         _sendCard.Controls.Add(_source);
         var pickFolder = MakeButton("Escolher pasta", 696, 72, 140, 44);
         pickFolder.Click += PickFolder_Click;
@@ -417,7 +418,7 @@ internal sealed class MainForm : Form
 
         // Recebimento
         _recvCard = MakeCard(28, 140, 1000, 370);
-        _recvCard.Controls.Add(MakeCardHead("02", "Entrar na sala", "Cole a sala de 6 caracteres (ou FS-...) e escolha onde salvar.", "DOWNLOAD", 1000));
+        _recvCard.Controls.Add(MakeCardHead("02", "Entrar na sala", "Arraste a pasta de destino ou cole a sala de 6 caracteres (FS-...).", "DOWNLOAD", 1000));
         _recvCode = MakeInput(24, 76, 760, Design.FieldHeight);
         _recvCode.Font = Design.Mono(Design.FieldFontSize);
         _recvCode.TextAlign = HorizontalAlignment.Center;
@@ -427,7 +428,8 @@ internal sealed class MainForm : Form
         _recvCard.Controls.Add(paste);
 
         _recvCard.Controls.Add(MakeFieldLabel("Salvar em", 24, 130, 620));
-        _dest = MakeInput(24, 154, 620, Design.FieldHeight);
+        _dest = MakeDropInput(24, 154, 620, Design.FieldHeight, "Arraste a pasta de destino aqui");
+        _dest.PathsDropped += (_, paths) => ApplyDroppedDestination(paths);
         _recvCard.Controls.Add(_dest);
         var pickDest = MakeButton("Escolher pasta", 656, 154, 140, Design.FieldHeight);
         pickDest.Click += PickDest_Click;
@@ -1429,6 +1431,32 @@ internal sealed class MainForm : Form
 
     // ---------- Seletores ----------
 
+    private void ApplyDroppedSource(string[] paths)
+    {
+        var path = paths.FirstOrDefault(p => Directory.Exists(p) || File.Exists(p));
+        if (path is null)
+        {
+            AppDialog.Show("O item arrastado não é um arquivo nem uma pasta válida.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        if (paths.Length > 1)
+            AppDialog.Show("Vários itens recebidos. Use um arquivo por vez ou coloque-os em uma pasta e arraste a pasta.", "FastSend");
+        _source.Text = path;
+        _status.Text = "Origem definida: " + Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar));
+    }
+
+    private void ApplyDroppedDestination(string[] paths)
+    {
+        var path = paths.FirstOrDefault(Directory.Exists)
+            ?? paths.Select(p => File.Exists(p) ? Path.GetDirectoryName(p) : null).FirstOrDefault(p => !string.IsNullOrWhiteSpace(p));
+        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+        {
+            AppDialog.Show("Arraste uma pasta existente para definir onde salvar.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        _dest.Text = path;
+    }
+
     private void PickFolder_Click(object? sender, EventArgs e)
     {
         try
@@ -1961,6 +1989,16 @@ internal sealed class MainForm : Form
         BackColor = Design.Bg,
         ForeColor = Design.Text,
         Font = Design.Ui(Design.FieldFontSize),
+    };
+
+    private static DropInput MakeDropInput(int x, int y, int w, int h, string cue) => new()
+    {
+        Location = new Point(x, y),
+        Size = new Size(w, h),
+        BackColor = Design.Bg,
+        ForeColor = Design.Text,
+        Font = Design.Ui(Design.FieldFontSize),
+        Cue = cue,
     };
 
     private static DarkNumberBox MakeNumber(int x, int y, int w, int h, int value, int min, int max) => new()
