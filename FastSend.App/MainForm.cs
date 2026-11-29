@@ -450,9 +450,9 @@ internal sealed class MainForm : Form
         _settingsCard.Controls.Add(ddnsMirror); sy += 52;
         _settingRelayEnabled = new DarkCheckBox { Text = "Usar relay quando conexão direta falhar", Location = new Point(28, sy), Size = new Size(360, 30), Checked = _settings.RelayEnabled, BackColor = Design.Panel, ForeColor = Design.Text };
         _settingsCard.Controls.Add(_settingRelayEnabled); sy += 34;
-        _settingsCard.Controls.Add(MakeFieldLabel("URL do relay (ws/wss)", 28, sy, 300));
+        _settingsCard.Controls.Add(MakeFieldLabel("URL do relay (tcp/host:porta)", 28, sy, 300));
         _settingsCard.Controls.Add(MakeFieldLabel("Servidor STUN", 540, sy, 300)); sy += 24;
-        _settingRelayUrl = new DarkInput { Location = new Point(28, sy), Size = new Size(500, 40), Text = _settings.RelayUrl ?? "", Cue = "wss://seu-relay.exemplo/ws" };
+        _settingRelayUrl = new DarkInput { Location = new Point(28, sy), Size = new Size(500, 40), Text = _settings.RelayUrl ?? "", Cue = "127.0.0.1:8080 ou relay.seudominio.com:8080" };
         _settingStunServer = new DarkInput { Location = new Point(540, sy), Size = new Size(472, 40), Text = _settings.StunServer ?? "stun.l.google.com:19302", Cue = "stun.l.google.com:19302" };
         _settingsCard.Controls.AddRange(new Control[] { _settingRelayUrl, _settingStunServer });
         sy += 52;
@@ -1188,7 +1188,7 @@ internal sealed class MainForm : Form
         Place(_historyCard, 28, 132, cardW, Math.Max(420, _content.ClientSize.Height - 180));
         Place(_updateCard, 28, 132, cardW, 340);
         Place(_profileCard, 28, 488, cardW, 420);
-        Place(_settingsCard, 28, 924, cardW, 760);
+        Place(_settingsCard, 28, 132, cardW, Math.Max(980, _content.ClientSize.Height - 180));
         Place(_aboutCard, 28, 132, cardW, 520);
         var bottom = 760;
         if (_homeCard.Visible) bottom = _homeCard.Bottom;
@@ -1198,10 +1198,47 @@ internal sealed class MainForm : Form
         if (_settingsCard.Visible) bottom = Math.Max(bottom, _settingsCard.Bottom);
         if (_aboutCard.Visible) bottom = Math.Max(bottom, _aboutCard.Bottom);
         _content.AutoScrollMinSize = new Size(cardW + 56, bottom + 40);
+        LayoutSettingsCard(cardW);
         if (_historyList != null) { _historyList.Location = new Point(24, 96); _historyList.Size = new Size(Math.Max(300, _historyCard.Width - 48), Math.Max(120, _historyCard.Height - 120)); }
         if (_historySearch != null) _historySearch.Width = Math.Min(360, Math.Max(180, _historyCard.Width - 420));
         if (_historyFilter != null) _historyFilter.Location = new Point(_historySearch.Right + 12, 52);
         if (_recentTransfers != null) _recentTransfers.Width = Math.Max(300, _homeCard.Width - 56);
+    }
+
+    private void LayoutSettingsCard(int cardW)
+    {
+        if (_settingsCard == null || _settingsCard.IsDisposed) return;
+        var pad = 28;
+        var innerW = Math.Max(300, cardW - pad * 2);
+        var halfW = (innerW - 12) / 2;
+        var rightX = pad + halfW + 12;
+
+        foreach (Control c in _settingsCard.Controls)
+        {
+            if (c.Name == "DdnsMirror") c.Width = Math.Min(420, innerW);
+            if (c == _settingRelayUrl) { c.Location = new Point(pad, c.Location.Y); c.Width = halfW; }
+            if (c == _settingStunServer) { c.Location = new Point(rightX, c.Location.Y); c.Width = innerW - halfW - 12; }
+            if (c == _settingDownloadDir) c.Width = Math.Max(240, innerW - 340);
+            if (c == _diagLabel) c.Width = innerW;
+            // labels longos
+            if (c is Label l && l.Font.Size <= 9.6f && l.Location.X >= pad && l.Width > innerW - 40 && l.Height <= 60 && l.Name != "DiagLabel")
+                l.Width = innerW;
+        }
+
+        // botões dinâmicos por texto
+        foreach (Control c in _settingsCard.Controls)
+        {
+            if (c is Button b && b.Text == "Escolher" && _settingDownloadDir != null)
+                b.Location = new Point(_settingDownloadDir.Right + 8, _settingDownloadDir.Top);
+            if (c is DarkCheckBox cb && cb.Text.Contains("Sobrescrever arquivos existentes") && _settingDownloadDir != null)
+                cb.Location = new Point(Math.Max(_settingDownloadDir.Right + 110, rightX), _settingDownloadDir.Top + 4);
+        }
+
+        // alinhar labels de campo de relay/STUN
+        foreach (Control c in _settingsCard.Controls)
+        {
+            if (c is Label l && l.Text == "Servidor STUN") l.Location = new Point(rightX, l.Location.Y);
+        }
     }
 
     private void ApplyProfile(int index)
