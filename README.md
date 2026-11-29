@@ -64,6 +64,7 @@ test/cli-parity-test.mjs→ perfil, FSF-, handshake FCTRL e amigos CLI <-> deskt
 UI smoke                → 5 seções, diálogos, pausa, teste de rede, pixel audit e resize
 Campos                  → altura/fonte uniformes, rótulos e valores centralizados, seletor e spinners maiores
 Release v0.3.4          → workflow OK, checksum publicado, rótulos e valores centralizados, auto-install v0.3.3 -> v0.3.4 validado
+Release v0.3.5          → workflow OK, checksum publicado, nick na LAN, sala curta na LAN e auto-install v0.3.4 -> v0.3.5 validados
 ```
 
 ## Amigos, QR e autorização de conexão
