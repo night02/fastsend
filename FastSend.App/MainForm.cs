@@ -51,7 +51,7 @@ internal sealed class MainForm : Form
     private readonly DesignPanel _addFriendCard;
     private readonly DesignPanel _profileCard;
     private readonly DesignPanel _updateCard;
-    private readonly DesignPanel _flowCard;
+    private readonly DesignPanel _historyCard;
     private readonly DesignPanel _progressCard;
 
     private readonly TextBox _source;
@@ -97,6 +97,7 @@ internal sealed class MainForm : Form
     private readonly Label _updateVersion;
     private readonly Label _updateStatus;
     private readonly TextBox _notes;
+    private readonly TextBox _historyList;
     private readonly Button _checkUpdate;
     private readonly Button _installUpdate;
     private readonly Button _copyDiagnostics;
@@ -353,7 +354,7 @@ internal sealed class MainForm : Form
         };
         _sendCard.Controls.Add(_hint);
 
-        _sendCard.Controls.Add(MakeFieldLabel("Endereço público / DDNS (opcional)", 24, 206, 320));
+        _sendCard.Controls.Add(MakeFieldLabel("Endereço público / DDNS", 24, 206, 320));
         _publicHost = MakeInput(24, 230, 320, Design.FieldHeight);
         _publicHost.Text = _settings.PublicHost;
         _sendCard.Controls.Add(_publicHost);
@@ -379,14 +380,14 @@ internal sealed class MainForm : Form
         _sendCard.Controls.Add(_create);
         content.Controls.Add(_sendCard);
 
-        _codeCard = MakeCard(28, 488, 1000, 92);
+        _codeCard = MakeCard(28, 492, 1000, 96);
         _codeCard.Controls.Add(new Label
         {
             Text = "SALA GERADA",
             Font = Design.Ui(9, FontStyle.Bold),
             ForeColor = Design.Accent,
             BackColor = Design.Panel,
-            Location = new Point(24, 12),
+            Location = new Point(24, 14),
             Size = new Size(220, 18),
         });
         _roomHint = new Label
@@ -395,28 +396,28 @@ internal sealed class MainForm : Form
             Font = Design.Ui(9.5f),
             ForeColor = Design.Muted,
             BackColor = Design.Panel,
-            Location = new Point(252, 12),
+            Location = new Point(252, 14),
             Size = new Size(720, 18),
         };
         _codeCard.Controls.Add(_roomHint);
-        _code = MakeInput(24, 40, 520, Design.FieldHeight);
+        _code = MakeInput(24, 44, 520, Design.FieldHeight);
         _code.Font = Design.Mono(Design.FieldFontSize);
         _code.TextAlign = HorizontalAlignment.Center;
         _codeCard.Controls.Add(_code);
-        _copyCode = MakeButton("Copiar sala", 556, 40, 130, Design.FieldHeight);
+        _copyCode = MakeButton("Copiar sala", 556, 44, 130, Design.FieldHeight);
         _copyCode.Click += (_, _) => TryCopy(_code.Text);
         _codeCard.Controls.Add(_copyCode);
-        _copyFullCode = MakeButton("Copiar FS-...", 696, 40, 140, Design.FieldHeight);
+        _copyFullCode = MakeButton("Copiar FS-...", 696, 44, 140, Design.FieldHeight);
         _copyFullCode.Click += (_, _) => TryCopy(_currentFullInvite ?? _code.Text);
         _codeCard.Controls.Add(_copyFullCode);
-        var showRoomQr = MakeButton("QR", 846, 40, 130, Design.FieldHeight);
+        var showRoomQr = MakeButton("QR", 846, 44, 130, Design.FieldHeight);
         showRoomQr.Click += ShowRoomQr_Click;
         _codeCard.Controls.Add(showRoomQr);
         content.Controls.Add(_codeCard);
 
         // Recebimento
         _recvCard = MakeCard(28, 140, 1000, 370);
-        _recvCard.Controls.Add(MakeCardHead("01", "Entrar na sala", "Cole a sala de 6 caracteres (ou FS-...) e escolha onde salvar.", "DOWNLOAD", 1000));
+        _recvCard.Controls.Add(MakeCardHead("02", "Entrar na sala", "Cole a sala de 6 caracteres (ou FS-...) e escolha onde salvar.", "DOWNLOAD", 1000));
         _recvCode = MakeInput(24, 76, 760, Design.FieldHeight);
         _recvCode.Font = Design.Mono(Design.FieldFontSize);
         _recvCode.TextAlign = HorizontalAlignment.Center;
@@ -465,7 +466,7 @@ internal sealed class MainForm : Form
 
         // Amigos
         _friendsCard = MakeCard(28, 140, 1000, 520);
-        _friendsCard.Controls.Add(MakeCardHead("02", "Sua rede local", "Por nick na LAN ou por código/QR. Sem servidor.", "P2P", 1000));
+        _friendsCard.Controls.Add(MakeCardHead("03", "Sua rede local", "Por nick na LAN ou por código/QR. Sem servidor.", "P2P", 1000));
         _friendsCard.Controls.Add(MakeFieldLabel("CONTATOS", 24, 68, 600));
         _contacts = new ContactList { Location = new Point(24, 92), Size = new Size(600, 210) };
         _contacts.SelectedIndexChanged += Contact_SelectedIndexChanged;
@@ -504,15 +505,17 @@ internal sealed class MainForm : Form
         _nickSearch = MakeButton("Adicionar", 848, 334, 128, 44, true);
         _nickSearch.Click += AddByNick_Click;
         _friendsCard.Controls.Add(_nickSearch);
-        _resendFriend = MakeButton("Reenviar pedido", 644, 430, 160, 34);
+        _resendFriend = MakeButton("Reenviar pedido", 644, 430, 172, 34);
         _resendFriend.Click += ResendFriend_Click;
+        _resendFriend.Font = Design.Ui(9.5f, FontStyle.Bold);
         _friendsCard.Controls.Add(_resendFriend);
-        _checkFriend = MakeButton("Verificar status", 816, 430, 160, 34);
+        _checkFriend = MakeButton("Verificar status", 824, 430, 152, 34);
+        _checkFriend.Font = Design.Ui(9.5f, FontStyle.Bold);
         _checkFriend.Click += CheckFriend_Click;
         _friendsCard.Controls.Add(_checkFriend);
         content.Controls.Add(_friendsCard);
 
-        _addFriendCard = MakeCard(28, 674, 1000, 114);
+        _addFriendCard = MakeCard(28, 676, 1000, 114);
         _addFriendCard.Controls.Add(new Label
         {
             Text = "ADICIONAR AMIGO",
@@ -533,7 +536,7 @@ internal sealed class MainForm : Form
 
         // Perfil local
         _profileCard = MakeCard(28, 140, 1000, 500);
-        _profileCard.Controls.Add(MakeCardHead("03", "Identidade local", "Salva apenas neste PC. Serve para amizade e pedidos de conexão.", "PERFIL", 1000));
+        _profileCard.Controls.Add(MakeCardHead("04", "Identidade local", "Salva apenas neste PC. Serve para amizade e pedidos de conexão.", "PERFIL", 1000));
         _avatar = new AvatarCircle
         {
             Location = new Point(28, 84),
@@ -650,7 +653,7 @@ internal sealed class MainForm : Form
 
         // Atualizações
         _updateCard = MakeCard(28, 140, 1000, 330);
-        _updateCard.Controls.Add(MakeCardHead("04", "Atualizações automáticas", "Build e release gerados no GitHub.", "GITHUB", 1000));
+        _updateCard.Controls.Add(MakeCardHead("05", "Atualizações automáticas", "Build e release gerados no GitHub.", "GITHUB", 1000));
         _updateVersion = new Label
         {
             Text = "Versão instalada: v" + UpdateService.CurrentVersion,
@@ -671,10 +674,19 @@ internal sealed class MainForm : Form
             Size = new Size(940, 26),
         };
         _updateCard.Controls.Add(_updateStatus);
+        _updateCard.Controls.Add(new Label
+        {
+            Text = "NOTAS DA RELEASE",
+            Font = Design.Ui(9, FontStyle.Bold),
+            ForeColor = Design.Accent,
+            BackColor = Design.Panel,
+            Location = new Point(24, 146),
+            Size = new Size(320, 18),
+        });
         _notes = new DarkInput
         {
-            Location = new Point(24, 148),
-            Size = new Size(952, 104),
+            Location = new Point(24, 168),
+            Size = new Size(952, 86),
             BackColor = Design.Bg,
             ForeColor = Design.Muted,
             Font = Design.Ui(10.5f),
@@ -683,16 +695,16 @@ internal sealed class MainForm : Form
             ScrollBars = ScrollBars.Vertical,
         };
         _updateCard.Controls.Add(_notes);
-        _checkUpdate = MakeButton("Verificar agora", 24, 268, 200, 38);
+        _checkUpdate = MakeButton("Verificar agora", 24, 270, 200, 38);
         _checkUpdate.Click += (_, _) => _ = CheckUpdatesAsync(false);
         _updateCard.Controls.Add(_checkUpdate);
-        _installUpdate = MakeButton("Instalar atualização", 238, 268, 220, 38, true);
+        _installUpdate = MakeButton("Instalar atualização", 238, 270, 220, 38, true);
         _installUpdate.Click += (_, _) => InstallPending_Click();
         _updateCard.Controls.Add(_installUpdate);
         var releaseLink = new LinkLabel
         {
             Text = "Ver releases no GitHub",
-            Location = new Point(482, 277),
+            Location = new Point(482, 279),
             Size = new Size(220, 24),
             BackColor = Design.Panel,
             LinkColor = Design.Accent2,
@@ -701,35 +713,47 @@ internal sealed class MainForm : Form
         };
         releaseLink.Click += (_, _) => OpenReleases();
         _updateCard.Controls.Add(releaseLink);
-        _copyDiagnostics = MakeButton("Copiar diagnóstico", 720, 268, 256, 38);
+        _copyDiagnostics = MakeButton("Copiar diagnóstico", 720, 270, 256, 38);
         _copyDiagnostics.Click += CopyDiagnostics_Click;
         _updateCard.Controls.Add(_copyDiagnostics);
         content.Controls.Add(_updateCard);
 
-        _flowCard = new DesignPanel
+        _historyCard = MakeCard(28, 486, 1000, 216);
+        _historyCard.Controls.Add(new Label
         {
-            Location = new Point(28, 490),
-            Size = new Size(1000, 216),
-            Radius = Design.Radius,
-            AccentBar = true,
-            BackColor = Design.Panel,
-        };
-        _flowCard.Controls.Add(new Label
-        {
-            Text = "COMO FUNCIONA",
+            Text = "ÚLTIMAS TRANSFERÊNCIAS",
             Font = Design.Ui(9.5f, FontStyle.Bold),
             ForeColor = Design.Accent,
             BackColor = Design.Panel,
-            Location = new Point(24, 22),
-            Size = new Size(300, 20),
+            Location = new Point(24, 20),
+            Size = new Size(420, 20),
         });
-        _flowCard.Controls.Add(MakeFlowStep("01", "Escolha a origem", "Pasta ou arquivo que está no seu PC.", 24));
-        _flowCard.Controls.Add(MakeFlowStep("02", "Gere a sala", "Código de 6 caracteres; FS-... continua aceito.", 348));
-        _flowCard.Controls.Add(MakeFlowStep("03", "Autorize e envie", "O destinatário aceita antes de qualquer conexão.", 672));
-        content.Controls.Add(_flowCard);
+        _historyCard.Controls.Add(new Label
+        {
+            Text = "SOMENTE NESTE PC",
+            Font = Design.Mono(9, FontStyle.Bold),
+            ForeColor = Design.Faint,
+            BackColor = Design.Panel,
+            Location = new Point(700, 20),
+            Size = new Size(276, 20),
+            TextAlign = ContentAlignment.MiddleRight,
+        });
+        _historyList = new DarkInput
+        {
+            Location = new Point(24, 52),
+            Size = new Size(952, 142),
+            BackColor = Design.Bg,
+            ForeColor = Design.Muted,
+            Font = Design.Ui(10.5f),
+            Multiline = true,
+            ReadOnly = true,
+            ScrollBars = ScrollBars.Vertical,
+        };
+        _historyCard.Controls.Add(_historyList);
+        content.Controls.Add(_historyCard);
 
         // Progresso
-        _progressCard = MakeCard(28, 596, 1000, 156);
+        _progressCard = MakeCard(28, 604, 1000, 156);
         _file = new Label
         {
             Text = "—",
@@ -800,6 +824,7 @@ internal sealed class MainForm : Form
         RefreshContacts();
         RefreshNearby();
         RefreshProfile();
+        RefreshHistory();
         UpdateNetworkStatus();
         SetupTray();
 
@@ -841,8 +866,9 @@ internal sealed class MainForm : Form
         _addFriendCard.Visible = index == 2;
         _profileCard.Visible = index == 3;
         _updateCard.Visible = index == 4;
-        _flowCard.Visible = index == 4;
+        _historyCard.Visible = index == 4;
         _progressCard.Visible = index is 0 or 1;
+        _progressCard.Location = new Point(28, index == 0 ? 604 : 526);
     }
 
     private void ApplyProfile(int index)
@@ -877,6 +903,15 @@ internal sealed class MainForm : Form
         _avatar.Text = Initials(_store.Profile.Nickname);
         _chipProfile.Text = "Perfil: " + _store.Profile.Nickname;
         _chipProfile.DotColor = Design.ColorFromHex(_store.Profile.AvatarColor);
+    }
+
+    private void RefreshHistory()
+    {
+        var items = _settings.History.Take(6).ToArray();
+        _historyList.Text = items.Length == 0
+            ? "Nenhuma transferência registrada."
+            : string.Join(Environment.NewLine, items.Select(h =>
+                $"{h.At:dd/MM HH:mm}  ·  {(h.Direction == "envio" ? "↑" : "↓")} {h.Name}  ·  {FormatBytes(h.Bytes)}"));
     }
 
     private void RefreshContacts()
@@ -1619,6 +1654,7 @@ internal sealed class MainForm : Form
                         true,
                         DateTime.UtcNow,
                         null));
+                    RefreshHistory();
                 }
             }
             else if (status.Error is null && !_busy && !_gate.Paused)
@@ -1643,12 +1679,8 @@ internal sealed class MainForm : Form
                 Ui(() =>
                 {
                     _updateStatus.Text = "Você está na versão mais recente.";
-                    var history = _settings.History.Count == 0
-                        ? "Nenhuma transferência registrada."
-                        : string.Join(Environment.NewLine, _settings.History.Take(5).Select(h =>
-                            $"{h.At:dd/MM HH:mm} · {h.Direction} · {h.Name} · {FormatBytes(h.Bytes)}"));
-                    _notes.Text = $"Versão instalada: v{UpdateService.CurrentVersion}\n" +
-                                  $"Repositório: {UpdateService.Repo}\n\nÚltimas transferências:\n{history}";
+                    _notes.Text = "Nenhuma atualização pendente. As notas da próxima release aparecem aqui.";
+                    RefreshHistory();
                     _chipUpdate.Text = "Atualizado";
                     _chipUpdate.DotColor = Design.Success;
                 });
@@ -1960,46 +1992,6 @@ internal sealed class MainForm : Form
         Primary = primary,
         Radius = Design.RadiusSm,
     };
-
-    private static DesignPanel MakeFlowStep(string index, string title, string body, int x)
-    {
-        var card = new DesignPanel
-        {
-            Location = new Point(x, 58),
-            Size = new Size(300, 128),
-            Radius = 10,
-            AccentBar = true,
-            BackColor = Design.Panel2,
-        };
-        card.Controls.Add(new Label
-        {
-            Text = index,
-            Font = Design.Mono(11, FontStyle.Bold),
-            ForeColor = Design.Accent,
-            BackColor = Design.Panel2,
-            Location = new Point(18, 18),
-            Size = new Size(40, 24),
-        });
-        card.Controls.Add(new Label
-        {
-            Text = title,
-            Font = Design.Ui(12, FontStyle.Bold),
-            ForeColor = Design.TextStrong,
-            BackColor = Design.Panel2,
-            Location = new Point(18, 48),
-            Size = new Size(260, 24),
-        });
-        card.Controls.Add(new Label
-        {
-            Text = body,
-            Font = Design.Ui(9.5f),
-            ForeColor = Design.Muted,
-            BackColor = Design.Panel2,
-            Location = new Point(18, 76),
-            Size = new Size(260, 40),
-        });
-        return card;
-    }
 
     private static Label MakeStat(Control parent, int x, int y, string value, string caption, int width = 180)
     {
