@@ -40,7 +40,33 @@ internal static class SelfTest
             roomStore.Add(room, code);
             if (!string.Equals(roomStore.Find(room), code, StringComparison.Ordinal))
                 throw new Exception("sala curta não resolveu para o convite completo");
+            if (!roomStore.ExpiresAt(room).HasValue)
+                throw new Exception("sala não informou validade");
             lines.Add($"sala={room}");
+
+            var roomsDir = Path.Combine(temp, "salas");
+            File.WriteAllText(Path.Combine(roomsDir, "rooms.json"), JsonSerializer.Serialize(new
+            {
+                Rooms = new[]
+                {
+                    new { Code = room, Invite = code, CreatedAt = DateTime.UtcNow - TimeSpan.FromMinutes(31) },
+                },
+            }));
+            if (new RoomStore(roomsDir).Find(room) is not null)
+                throw new Exception("sala expirada ainda resolveu");
+            var revoke = new RoomStore(roomsDir);
+            revoke.Add(room, code);
+            revoke.Remove(room);
+            if (revoke.Find(room) is not null)
+                throw new Exception("revogação da sala falhou");
+            lines.Add("OK: sala expira em 30 minutos e pode ser revogada.");
+
+            var gate = new TransferGate();
+            gate.Cancel();
+            if (!gate.Canceled) throw new Exception("cancelamento cooperativo não foi registrado");
+            gate.Reset();
+            if (gate.Canceled) throw new Exception("barreira não foi reiniciada após cancelamento");
+            lines.Add("OK: cancelamento cooperativo e reinício da barreira.");
 
             TransferStatus? lastSend = null;
             TransferStatus? lastRecv = null;
@@ -72,6 +98,17 @@ internal static class SelfTest
             }
 
             lines.Add("OK: pasta enviada, recebida e verificada byte a byte.");
+
+            var looseA = Path.Combine(temp, "solto-a.bin");
+            var looseB = Path.Combine(temp, "solto-b.bin");
+            await File.WriteAllBytesAsync(looseA, RandomNumberGenerator.GetBytes(1234));
+            await File.WriteAllBytesAsync(looseB, RandomNumberGenerator.GetBytes(4321));
+            var loose = Archive.FromPaths(new[] { looseA, looseB });
+            if (loose.Files.Count != 2 || loose.Files[0].Offset != 0 ||
+                loose.Files[1].Offset != loose.Files[0].Size || loose.TotalSize != 5555 ||
+                !loose.DisplayName.Contains("2 arquivos", StringComparison.Ordinal))
+                throw new Exception("origem múltipla não montou offsets/nome corretamente");
+            lines.Add("OK: vários arquivos soltos em um único convite.");
 
             // Migração de segredos antigos em texto puro para DPAPI.
             var profileDir = Path.Combine(temp, "perfil");

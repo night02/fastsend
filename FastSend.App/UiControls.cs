@@ -488,22 +488,29 @@ internal sealed class ContactList : ListBox
         using var avatarBrush = new LinearGradientBrush(avatarRect, color, Design.Panel3, LinearGradientMode.ForwardDiagonal);
         g.FillPath(avatarBrush, avatarPath);
 
-        var initials = string.Concat(contact.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        var initials = string.Concat(contact.DisplayName.Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Take(2).Select(p => char.ToUpperInvariant(p[0])));
         if (initials.Length == 0) initials = "FS";
         TextRenderer.DrawText(g, initials, Design.Ui(11, FontStyle.Bold), avatarRect, Color.White,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
         var textX = avatarRect.Right + 13;
-        TextRenderer.DrawText(g, contact.Name, Design.Ui(11, FontStyle.Bold),
+        TextRenderer.DrawText(g, contact.DisplayName + (contact.Blocked ? " (bloqueado)" : ""), Design.Ui(11, FontStyle.Bold),
             new Rectangle(textX, row.Y + 8, row.Width - 100, 22), Design.TextStrong,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
         TextRenderer.DrawText(g, ProfileStore.ShortId(contact.Id), Design.Mono(9),
             new Rectangle(textX, row.Y + 31, row.Width - 100, 18), Design.Muted,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
 
-        var status = contact.Endpoints.Count > 0 ? "● pronto" : "● sem endereço";
-        var statusColor = contact.Endpoints.Count > 0 ? Design.Success : Design.Warn;
+        var (status, statusColor) = contact.Blocked
+            ? ("● bloqueado", Design.Danger)
+            : contact.Online == true
+                ? ("● online", Design.Success)
+                : contact.Online == false
+                    ? ("● offline", Design.Muted)
+                    : contact.Endpoints.Count > 0
+                        ? ("● pronto", Design.Success)
+                        : ("● sem endereço", Design.Warn);
         TextRenderer.DrawText(g, status, Design.Ui(9),
             new Rectangle(row.Right - 96, row.Y + 20, 88, 22), statusColor,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPadding);
@@ -594,6 +601,9 @@ internal sealed class CardHead : Control
 
 internal class DarkInput : TextBox
 {
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string Cue { get; set; } = "";
+
     public DarkInput()
     {
         BorderStyle = BorderStyle.None;
@@ -630,14 +640,12 @@ internal sealed class DropInput : DarkInput
     [DllImport("shell32.dll")]
     private static extern void DragFinish(IntPtr hDrop);
 
-    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public string Cue { get; set; } = "Arraste aqui";
-
     public event EventHandler<string[]>? PathsDropped;
 
     public DropInput()
     {
         AllowDrop = true;
+        Cue = "Arraste aqui";
     }
 
     protected override CreateParams CreateParams

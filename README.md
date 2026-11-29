@@ -12,16 +12,16 @@ O app Windows é self-contained: não precisa de Node, npm nem .NET instalado.
 D:\sistema\Users\night\Documents\Projeto Padrão\fastsend\FastSend.exe
 ```
 
-A interface é escura, com barra superior própria, navegação lateral, cards com acento verde-sinal e diálogos no mesmo tema. Cada seção tem cartões com título, meta e espaçamento consistentes; o progresso fica junto de Enviar/Receber e o histórico em Atualizações. Arraste arquivos ou pastas do Windows Explorer direto para os campos de origem e destino (os botões de seleção continuam disponíveis). Em **Receber**, o código fica no campo **CÓDIGO RECEBIDO · 6 CARACTERES (OU FS-...)**, no topo do card. A janela pode ser redimensionada (mínimo `1024x680`), usa DPI Por Monitor e minimization vai para a bandeja; **Sair** está no menu da bandeja.
+A interface é escura, com barra superior própria, navegação lateral, cards com acento verde-sinal e diálogos no mesmo tema. Cada seção tem cartões com título, meta e espaçamento consistentes; o progresso fica junto de Enviar/Receber e o histórico em Atualizações. Arraste um ou vários arquivos/pastas do Windows Explorer direto para o campo de origem (eles viajam juntos no mesmo convite); no destino, arraste a pasta onde salvar. Os botões de seleção continuam disponíveis. A sala mostra o tempo restante e pode ser revogada. Em **Receber**, o código fica no campo **CÓDIGO RECEBIDO · 6 CARACTERES (OU FS-...)**, no topo do card. A janela pode ser redimensionada (mínimo `1024x680`), usa DPI Por Monitor e minimization vai para a bandeja; **Sair** está no menu da bandeja. Na primeira execução após uma atualização, as novidades aparecem em **Atualizações**.
 
 ### O que o app faz
 
-- **Enviar**: escolha pasta ou arquivo → *Criar convite e hospedar*. A **sala de 6 caracteres** é gerada e copiada; o `FS-...` completo continua disponível no botão *Copiar FS-...*.
-- **Receber**: cole a sala de 6 caracteres (ou `FS-...`), escolha o destino → *Baixar agora*.
-- **Amigos**: pedido por **nick na mesma rede**, ou convite `FSF-...` com QR para fora dela; aceite/recusa antes de qualquer conexão, pedido de conexão com escolha de destino e autorização de 15 minutos.
+- **Enviar**: escolha uma pasta, um arquivo ou vários itens arrastados → *Criar convite e hospedar*. A **sala de 6 caracteres** é gerada e copiada; o `FS-...` completo continua disponível no botão *Copiar FS-...*. A sala expira em **30 minutos** e **Revogar** encerra o convite na hora; consultas anônimas têm limite de tentativas.
+- **Receber**: cole a sala de 6 caracteres (ou `FS-...`), escolha o destino → *Baixar agora*. **Cancelar** interrompe o download e pergunta se o parcial deve ser mantido para retomar ou apagado.
+- **Amigos**: pedido por **nick na mesma rede**, ou convite `FSF-...` com QR para fora dela; aceite/recusa antes de qualquer conexão, pedido de conexão com escolha de destino e autorização de 15 minutos. Presença automática, **apelido local** e **bloqueio** também ficam só neste PC.
 - **Perfil local**: nickname, avatar e ID salvos apenas neste PC em `%AppData%\FastSend`, com criação/edição no estilo Discord.
-- **Progresso**: barra com gradiente, velocidade, ETA, conexões, **arquivo atual com bytes concluídos**, **pausar/retomar** e limite de velocidade em MB/s.
-- **Histórico**: últimas transferências concluídas na tela de Atualizações.
+- **Progresso**: barra com gradiente, velocidade, ETA, conexões, **arquivo atual com bytes concluídos**, **pausar/retomar/cancelar** e limite de velocidade em MB/s.
+- **Histórico**: últimas transferências em Atualizações e diálogo **Ver histórico** com os 30 registros, busca, **Abrir pasta** e **Limpar histórico**.
 - **Rede**: detecta Tailscale, mostra status, aceita IP/DDNS público e tem botão **Testar conexão**.
 - **Segurança local**: segredos, tokens e convites são gravados com DPAPI do usuário atual; versões antigas em texto puro são migradas ao abrir.
 - **Diagnóstico**: *Copiar diagnóstico* gera um resumo sem códigos, tokens, nomes de arquivos nem segredos.
@@ -42,10 +42,10 @@ O app não envia nada para servidores: a resolução de DDNS é apenas local, pa
 
 Repositório: **https://github.com/night02/fastsend**
 
-- Push de tag `v*` (ex.: `v0.3.8`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
+- Push de tag `v*` (ex.: `v0.3.9`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
 - Ao abrir, o app consulta `https://api.github.com/repos/night02/fastsend/releases/latest`. Só instala se houver versão maior **e** o SHA-256 publicado conferir com o download.
 - Um atualizador destacado espera o app fechar, substitui o executável e relança. Se houver transferência ativa, a instalação espera terminar.
-- **Quem está na v0.3.0 ou v0.3.1 deve atualizar manualmente uma vez**: essas versões tinham um bug ao verificar o download com SHA-256. Baixe a v0.3.8 na Release e substitua o `FastSend.exe`. A correção do auto-install começou na v0.3.2 e continua na v0.3.8.
+- **Quem está na v0.3.0 ou v0.3.1 deve atualizar manualmente uma vez**: essas versões tinham um bug ao verificar o download com SHA-256. Baixe a v0.3.9 na Release e substitua o `FastSend.exe`. A correção do auto-install começou na v0.3.2 e continua na v0.3.9.
 - O `.exe` não fica versionado (build atual ~52 MB); é distribuído pela Release.
 - Release: **https://github.com/night02/fastsend/releases/latest**
 
@@ -64,11 +64,17 @@ test/cli-parity-test.mjs→ perfil, FSF-, handshake FCTRL e amigos CLI <-> deskt
 UI smoke                → 5 seções, diálogos, pausa, teste de rede, pixel audit e resize
 Arrastar e soltar       → origem e destino aceitam WM_DROPFILES do Explorer (validação automatizada)
 Campos                  → altura/fonte uniformes, rótulos e valores centralizados, seletor e spinners maiores
+test/ui-*.ps1           → smoke, checagem de rótulos, dump, OCR e arraste no repositório
+Sala segura             → expira em 30 min, revogação e limite de consultas
+Cancelar                → interrompe envio/download e mantém ou apaga o parcial
+Histórico completo      → 30 registros, busca, abrir pasta e limpar
+CLI multi-arquivo       → vários arquivos/pastas em um convite, hash e offsets conferidos
 Release v0.3.4          → workflow OK, checksum publicado, rótulos e valores centralizados, auto-install v0.3.3 -> v0.3.4 validado
 Release v0.3.5          → workflow OK, checksum publicado, nick na LAN, sala curta na LAN e auto-install v0.3.4 -> v0.3.5 validados
 Release v0.3.6          → workflow OK, checksum publicado, layout organizado por seção, histórico separado e auto-install v0.3.5 -> v0.3.6 validados
 Release v0.3.7          → workflow OK, checksum publicado, arrastar e soltar na origem/destino e auto-install v0.3.6 -> v0.3.7 validados
 Release v0.3.8          → workflow OK, checksum publicado, rótulo do código na tela de Receber e auto-install v0.3.7 -> v0.3.8 validados
+Release v0.3.9          → workflow OK, checksum publicado, seis melhorias e auto-install v0.3.8 -> v0.3.9 validados
 ```
 
 ## Amigos, QR e autorização de conexão
@@ -77,9 +83,10 @@ Release v0.3.8          → workflow OK, checksum publicado, rótulo do código 
 2. Na mesma rede, abra **Amigos**: o app anuncia seu nick por UDP broadcast na porta `7784`. A outra pessoa digita o nick em **PEDIDO POR NICK** e clica em **Adicionar**.
 3. Para outra casa/Tailscale, clique em **Gerar meu convite + QR**. O código `FSF-...` leva ID, nickname, avatar, endpoints e um token válido por **7 dias**.
 4. Quem recebe vê **Aceitar / Recusar** (expira em 90 s). Nada é lido ou enviado antes do aceite.
-5. O pedido fica como **pendente** com expiração curta; **Reenviar pedido** tenta novamente. **Verificar status** mostra online/offline e a chave do contato.
-6. **Enviar arquivos** cria uma sala de 6 caracteres e pede autorização: o amigo escolhe onde salvar. A autorização vale **15 minutos**.
-7. **Remover contato** também revoga o token/convite ligado àquele contato.
+5. O pedido fica como **pendente** com expiração curta; **Reenviar pedido** tenta novamente. A presença é verificada automaticamente a cada 30 s (**Verificar status** força uma checagem).
+6. **Renomear** define um apelido local; **Bloquear** recusa pedidos, conexões e convites daquele contato neste PC. Nada disso é enviado ao outro lado.
+7. **Enviar arquivos** cria uma sala de 6 caracteres e pede autorização: o amigo escolhe onde salvar. A autorização vale **15 minutos**.
+8. **Remover contato** também revoga o token/convite ligado àquele contato.
 
 O canal de controle usa a porta `7781`, `FCTRL` + salt + `keyId`, AES‑128‑GCM com HKDF‑SHA256 `fastsend-v1`. A descoberta local (`7784`) e a resolução da sala curta também passam pelo canal criptografado entre amigos.
 
@@ -89,6 +96,7 @@ Sem `npm install`:
 
 ```bat
 node fastsend.js send "D:\Filmes\meu_video.mp4" --port 7777 --chunk-size 16
+node fastsend.js send "D:\Fotos\a.jpg" "D:\Fotos\b.jpg" "D:\Outra pasta" --port 7777 --chunk-size 16
 node fastsend.js join "A7K2M9" "C:\Downloads\meu_video.mp4" --workers 8 --force
 node fastsend.js join "FS-8K2M-..." "C:\Downloads\meu_video.mp4" --workers 8 --force
 ```
@@ -141,16 +149,19 @@ node test/cli-test.mjs
 node test/check-code.mjs
 node test/room-code-test.mjs
 node test/room-lan-test.mjs
+npm run test:ui
+npm run test:ui:check
+npm run test:ui:drop
 FastSend.exe --selftest
 FastSend.exe --friend-selftest
 ```
 
-O `--selftest` grava `selftest.txt`; o `--friend-selftest` grava `friend-selftest.txt` e valida o convite `FSF-...`.
+O `--selftest` grava `selftest.txt`; o `--friend-selftest` grava `friend-selftest.txt` e valida o convite `FSF-...`. Os scripts `test/ui-*.ps1` validam as cinco seções, os rótulos, o arraste de arquivos, screenshots/OCR e o dump de acessibilidade; todos usam o `dist\FastSend.exe` relativo ao repositório.
 
 Para gerar o executável:
 
 ```bat
-dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.3.8 -o dist
+dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.3.9 -o dist
 ```
 
 ## Estrutura
@@ -179,9 +190,13 @@ fastsend/
     DiscoveryService.cs  descoberta local de nick e de sala
     ProfileStore.cs      perfil/contatos com DPAPI
     RemoteAccess.cs      Tailscale/DDNS e teste de conexão
-    LocalSettings.cs     pendências, histórico, limite de velocidade
+    LocalSettings.cs     pendências, histórico, versão vista e limite de velocidade
     SecretVault.cs       proteção DPAPI e migração
     DiagnosticsService.cs relatório sem segredos
-    Transfer.cs          envio/recebimento, limite, pausa/retomada
+    Transfer.cs          envio/recebimento, limite, pausa/retomada/cancelar
+    Archive.cs           origem única ou múltipla, sem .tar no disco
+    HistoryForm.cs       histórico completo com busca e abrir pasta
+    WhatsNew.cs          novidades exibidas após atualização
   test/
+    ui-smoke.ps1 / ui-check.ps1 / ui-dump.ps1 / ocr-section.ps1 / drop-test.ps1
 ```

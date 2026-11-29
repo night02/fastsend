@@ -70,7 +70,16 @@ jobs:
         with:
           name: FastSend v${{ steps.version.outputs.version }}
           body: |
-            Executável Windows self-contained. Não precisa de Node, npm nem .NET instalado.
+            FastSend v${{ steps.version.outputs.version }} — executável Windows self-contained.
+            Não precisa de Node, npm nem .NET instalado. Use apenas arquivos seus ou licenciados.
+
+            Novidades:
+            - **Sala segura:** expira em 30 minutos, mostra o tempo restante, permite revogar e limita consultas anônimas.
+            - **Cancelar transferência:** interrompe envio ou download e pergunta se o parcial deve ser mantido para retomar ou apagado.
+            - **Histórico completo:** 30 registros com busca, Abrir pasta e Limpar histórico.
+            - **Amigos mais completos:** presença automática, apelido local e bloqueio — nada disso sai deste PC.
+            - **Vários arquivos por arraste:** solte vários arquivos/pastas juntos; um único convite reúne todos.
+            - **Testes de UI no repositório** e novidades exibidas em Atualizações na primeira execução após a atualização.
 
             O app atualiza sozinho: ao abrir, verifica esta release, baixa `FastSend.exe`,
             substitui o executável e relança automaticamente. O download só é instalado
@@ -80,4 +89,4 @@ jobs:
             dist/FastSend.exe
             dist/FastSend.exe.sha256
           fail_on_unmatched_files: true
-          generate_release_notes: true
+          generate_release_notes: false

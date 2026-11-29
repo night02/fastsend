@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import os from 'node:os';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import readline from 'node:readline/promises';
-import { startSender } from './lib/sender.js';
+import { listSendEntries, startSender } from './lib/sender.js';
 import { startReceiver } from './lib/receiver.js';
 import { startUi, setStatus, stopUi } from './lib/ui.js';
 import { buildCode, parseCode } from './lib/code.js';
@@ -31,7 +32,7 @@ import {
   startControlServer,
 } from './lib/friend-protocol.js';
 import { isRoomCode, newRoomCode, normalizeRoomCode } from './lib/room-code.js';
-import { findRoom, saveRoom } from './lib/room-store.js';
+import { findRoom, removeRoom, saveRoom, ROOM_TTL_MS } from './lib/room-store.js';
 import {
   listenForRoom,
   listenNearby,
@@ -48,6 +49,18 @@ function opt(name, fallback) {
 }
 function hasFlag(name) {
   return args.includes(`--${name}`);
+}
+function sendPaths() {
+  const paths = [];
+  for (let i = 1; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg.startsWith('--')) {
+      if (i + 1 < args.length && !args[i + 1].startsWith('--')) i += 1;
+      continue;
+    }
+    paths.push(arg);
+  }
+  return paths;
 }
 function mbToBytes(value, fallback) {
   const n = Number(value ?? fallback);
@@ -67,7 +80,7 @@ function usage() {
   console.log(`FastSend - transferência 1:1 de arquivos próprios/licenciados
 
 Uso:
-  node fastsend.js send <arquivo> [--port 7777] [--chunk-size 16] [--ui-port 7788]
+  node fastsend.js send <arquivo> [outroArquivo ...] [--port 7777] [--chunk-size 16] [--ui-port 7788]
   node fastsend.js join <sala-6-caracteres|FS-...> <destino> [--workers 8] [--ui-port 7789] [--force]
   node fastsend.js recv <link> <destino> ...   (compatibilidade com link antigo)
 
@@ -390,8 +403,13 @@ async function main() {
   }
 
   if (cmd === 'send') {
-    const file = args[1];
-    if (!file) throw new Error('Informe o arquivo: node fastsend.js send <arquivo>');
+    const files = sendPaths();
+    if (!files.length) throw new Error('Informe o arquivo: node fastsend.js send <arquivo>');
+    for (const source of files) {
+      const st = await fs.stat(path.resolve(source)).catch(() => null);
+      if (!st) throw new Error(`Caminho não encontrado: ${source}`);
+      if (!st.isFile() && !st.isDirectory()) throw new Error(`Caminho não é arquivo nem pasta: ${source}`);
+    }
 
     const port = Number(opt('port', 7777));
     const chunkSizeMB = Number(opt('chunk-size', 16));
@@ -407,28 +425,41 @@ async function main() {
     setStatus({ share: roomCode, code, roomCode });
     const beacon = startRoomBeacon(roomCode, code);
 
-    const server = await startSender({ file, port, key, chunkSize, update: setStatus });
+    const server = await startSender({ file: files[0], files, port, key, chunkSize, update: setStatus });
 
     console.log('\n=== FastSend: sala criada ===');
     console.log(`SALA (6 caracteres): ${roomCode}`);
     console.log(`Código FS-... completo: ${code}\n`);
-    console.log(`Arquivo : ${path.resolve(file)}`);
+    const listed = await listSendEntries(files);
+    if (listed.length === 1 && listed[0] === path.basename(path.resolve(files[0]))) {
+      console.log(`Arquivo : ${path.resolve(files[0])}`);
+    } else {
+      console.log(`Arquivos (${listed.length}):`);
+      for (const name of listed) console.log(`  ${name}`);
+      console.log(`Origens : ${files.map((source) => path.resolve(source)).join(', ')}`);
+    }
     console.log(`Chunks  : ${chunkSizeMB.toFixed(0)} MB`);
     console.log(`Interface: http://127.0.0.1:${uiPort}`);
     console.log('\nEndereços que entrei no convite:');
     for (const ip of ips) console.log(`  [${ip.name}] ${ip.address}:${port}`);
     console.log('O outro PC roda: node fastsend.js join "' + roomCode + '" "<destino>"');
-    console.log('Na mesma rede a sala é encontrada automaticamente. Fora dela, use Tailscale/DDNS.\n');
+    console.log('Na mesma rede a sala é encontrada automaticamente. Fora dela, use Tailscale/DDNS.');
+    console.log(`A sala expira em ${ROOM_TTL_MS / 60000} minutos e é revogada ao sair.\n`);
     console.log('Libere a porta no firewall e deixe esta janela aberta. Ctrl+C para sair.\n');
 
+    let closing = false;
     const shutdown = async () => {
+      if (closing) return;
+      closing = true;
       console.log('\nEncerrando...');
       beacon.close();
       server.close();
+      await removeRoom(roomCode).catch(() => {});
       await stopUi();
       process.exit(0);
     };
     process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
     return;
   }
 

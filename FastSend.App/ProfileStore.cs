@@ -15,9 +15,13 @@ internal sealed record Contact(
     List<(string Host, int Port)> Endpoints,
     byte[] Secret,
     DateTime AddedAt,
-    string? InviteKeyId = null)
+    string? InviteKeyId = null,
+    string? Alias = null,
+    bool Blocked = false,
+    bool? Online = null)
 {
-    public LocalProfile ToProfile() => new(Id, Name, AvatarColor, AddedAt);
+    public string DisplayName => string.IsNullOrWhiteSpace(Alias) ? Name : Alias.Trim();
+    public LocalProfile ToProfile() => new(Id, DisplayName, AvatarColor, AddedAt);
 }
 
 /// <summary>
@@ -106,6 +110,31 @@ internal sealed class ProfileStore
         }
     }
 
+    public void SetAlias(string id, string? alias)
+    {
+        var contact = _contacts.FirstOrDefault(c => c.Id == id);
+        if (contact is null) return;
+        var clean = string.IsNullOrWhiteSpace(alias) ? null : alias.Trim();
+        if (clean is not null && clean.Length > 24) clean = clean[..24];
+        _contacts[_contacts.IndexOf(contact)] = contact with { Alias = clean };
+        SaveContacts();
+    }
+
+    public void SetBlocked(string id, bool blocked)
+    {
+        var contact = _contacts.FirstOrDefault(c => c.Id == id);
+        if (contact is null) return;
+        _contacts[_contacts.IndexOf(contact)] = contact with { Blocked = blocked };
+        SaveContacts();
+    }
+
+    public bool IsBlocked(string id) => _contacts.Any(c => c.Blocked &&
+        string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    public bool IsBlockedName(string name) => _contacts.Any(c => c.Blocked &&
+        (string.Equals(c.DisplayName, name, StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)));
+
     public void AddInviteToken(byte[] token)
     {
         var list = InviteTokens.ToList();
@@ -184,7 +213,9 @@ internal sealed class ProfileStore
                         .ToList(),
                     secret,
                     item.AddedAt == default ? DateTime.UtcNow : item.AddedAt,
-                    string.IsNullOrWhiteSpace(item.InviteKeyId) ? null : item.InviteKeyId));
+                    string.IsNullOrWhiteSpace(item.InviteKeyId) ? null : item.InviteKeyId,
+                    string.IsNullOrWhiteSpace(item.Alias) ? null : item.Alias.Trim(),
+                    item.Blocked));
             }
             return result;
         }
@@ -232,6 +263,8 @@ internal sealed class ProfileStore
                 Endpoints = c.Endpoints.Select(e => $"{e.Host}:{e.Port}").ToList(),
                 Secret = SecretVault.Protect(c.Secret),
                 InviteKeyId = c.InviteKeyId,
+                Alias = c.Alias,
+                Blocked = c.Blocked,
                 AddedAt = c.AddedAt,
             }).ToList(),
         });
@@ -265,6 +298,8 @@ internal sealed class ProfileStore
         public List<string> Endpoints { get; set; } = new();
         public string? Secret { get; set; }
         public string? InviteKeyId { get; set; }
+        public string? Alias { get; set; }
+        public bool Blocked { get; set; }
         public DateTime AddedAt { get; set; }
     }
 

@@ -4,7 +4,7 @@ internal sealed class FriendRequestForm : Form
 {
     private readonly System.Windows.Forms.Timer _timer;
 
-    public FriendRequestForm(LocalProfile peer)
+    public FriendRequestForm(LocalProfile peer, int pendingCount = 0)
     {
         Text = "Pedido de amizade";
         Size = new Size(470, 246);
@@ -59,11 +59,13 @@ internal sealed class FriendRequestForm : Form
         };
         note.Controls.Add(new Label
         {
-            Text = "Nada é enviado sem sua autorização. A conexão é direta, sem servidor.",
+            Text = pendingCount > 0
+                ? $"Você tem {pendingCount} pedido(s) pendente(s) de resposta. Nada é enviado sem sua autorização."
+                : "Nada é enviado sem sua autorização. A conexão é direta, sem servidor.",
             Font = Design.Ui(9.5f),
             ForeColor = Design.Faint,
-            Location = new Point(12, 11),
-            Size = new Size(396, 20),
+            Location = new Point(12, 6),
+            Size = new Size(396, 32),
         });
         Controls.Add(note);
 

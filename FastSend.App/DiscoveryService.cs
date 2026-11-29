@@ -29,11 +29,18 @@ internal sealed class DiscoveryService : IDisposable
     private readonly byte[] _nickAd;
     private readonly ConcurrentDictionary<string, NearbyPeer> _peers = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _rooms = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _askSync = new();
+    private readonly Dictionary<string, List<DateTime>> _askAttempts = new(StringComparer.Ordinal);
     private byte[]? _roomAd;
     private string? _roomCode;
+    private DateTime? _roomExpires;
+    private DateTime _lastPeerPrune;
     private bool _running = true;
 
     public bool Running { get; private set; }
+
+    /// <summary Quando a sala publicada deixa de valer, se houver uma.</summary>
+    public DateTime? RoomExpiresAt => _roomExpires;
 
     public Action? Updated { get; set; }
 
@@ -77,6 +84,7 @@ internal sealed class DiscoveryService : IDisposable
     public void PublishRoom(string code, string invite)
     {
         _roomCode = RoomCode.Normalize(code);
+        _roomExpires = DateTime.UtcNow.Add(RoomStore.Ttl);
         _roomAd = Bytes("FSROOM1", _roomCode, invite);
         _rooms[_roomCode] = invite;
         Broadcast(_roomAd);
@@ -85,8 +93,33 @@ internal sealed class DiscoveryService : IDisposable
 
     public void StopRoom()
     {
+        if (_roomCode is not null) _rooms.TryRemove(_roomCode, out _);
         _roomCode = null;
         _roomAd = null;
+        _roomExpires = null;
+        Updated?.Invoke();
+    }
+
+    /// <summary>Limita consultas anônimas de sala por IP (6 caracteres são só um atalho).</summary>
+    private bool AllowAsk(string ip)
+    {
+        lock (_askSync)
+        {
+            var now = DateTime.UtcNow;
+            foreach (var entry in _askAttempts.ToArray())
+            {
+                entry.Value.RemoveAll(t => now - t > TimeSpan.FromMinutes(1));
+                if (entry.Value.Count == 0) _askAttempts.Remove(entry.Key);
+            }
+            if (!_askAttempts.TryGetValue(ip, out var attempts))
+            {
+                attempts = new List<DateTime>();
+                _askAttempts[ip] = attempts;
+            }
+            if (attempts.Count >= 12) return false;
+            attempts.Add(now);
+            return true;
+        }
     }
 
     public string? FindRoom(string? code)
@@ -120,7 +153,19 @@ internal sealed class DiscoveryService : IDisposable
             try
             {
                 Broadcast(_nickAd);
+                if (_roomAd is not null && _roomExpires is not null && DateTime.UtcNow >= _roomExpires.Value)
+                {
+                    AppLog.Info("Sala expirada após 30 minutos.", "discovery");
+                    StopRoom();
+                }
                 if (_roomAd is not null) Broadcast(_roomAd);
+                if (DateTime.UtcNow - _lastPeerPrune > TimeSpan.FromSeconds(30))
+                {
+                    _lastPeerPrune = DateTime.UtcNow;
+                    foreach (var peer in _peers.Values)
+                        if (DateTime.UtcNow - peer.LastSeen > TimeSpan.FromMinutes(2))
+                            _peers.TryRemove(peer.Id, out _);
+                }
             }
             catch (Exception ex)
             {
@@ -181,7 +226,9 @@ internal sealed class DiscoveryService : IDisposable
 
             case "FSASK1" when parts.Length >= 2:
                 if (_roomAd is not null && RoomCode.IsValid(parts[1]) &&
-                    RoomCode.Normalize(parts[1]) == _roomCode)
+                    RoomCode.Normalize(parts[1]) == _roomCode &&
+                    (_roomExpires is null || DateTime.UtcNow < _roomExpires.Value) &&
+                    AllowAsk(remote.Address.ToString()))
                     Broadcast(_roomAd);
                 break;
         }

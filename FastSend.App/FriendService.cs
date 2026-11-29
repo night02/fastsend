@@ -22,6 +22,8 @@ internal sealed class FriendService : IDisposable
     private readonly Func<LocalProfile, string, Task<ConnectDecision>> _onConnectRequest;
     private readonly Action<string, string, LocalProfile> _onInvite;
     private readonly Func<string, string?>? _roomLookup;
+    private readonly object _roomAskSync = new();
+    private readonly Dictionary<string, List<DateTime>> _roomAsks = new(StringComparer.Ordinal);
     private bool _running = true;
 
     private sealed record PendingDestination(string Destination, DateTime ExpiresAt);
@@ -113,6 +115,29 @@ internal sealed class FriendService : IDisposable
         return null;
     }
 
+    /// <summary>Limita buscas de sala pelo canal de amigos, mesmo sendo criptografado.</summary>
+    private bool AllowRoomLookup(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return false;
+        lock (_roomAskSync)
+        {
+            var now = DateTime.UtcNow;
+            foreach (var entry in _roomAsks.ToArray())
+            {
+                entry.Value.RemoveAll(t => now - t > TimeSpan.FromMinutes(1));
+                if (entry.Value.Count == 0) _roomAsks.Remove(entry.Key);
+            }
+            if (!_roomAsks.TryGetValue(ip, out var attempts))
+            {
+                attempts = new List<DateTime>();
+                _roomAsks[ip] = attempts;
+            }
+            if (attempts.Count >= 20) return false;
+            attempts.Add(now);
+            return true;
+        }
+    }
+
     private async Task HandleAsync(TcpClient client)
     {
         client.NoDelay = true;
@@ -155,7 +180,9 @@ internal sealed class FriendService : IDisposable
                     });
                     break;
                 case "room_lookup":
-                    var room = string.IsNullOrWhiteSpace(msg.Code) ? null : _roomLookup?.Invoke(msg.Code);
+                    var room = !string.IsNullOrWhiteSpace(msg.Code) && AllowRoomLookup(remoteIp)
+                        ? _roomLookup?.Invoke(msg.Code)
+                        : null;
                     await ReplyAsync(stream, key, new CtrlMsg
                     {
                         Op = "room_reply",
@@ -196,6 +223,12 @@ internal sealed class FriendService : IDisposable
         if (string.IsNullOrWhiteSpace(peer.Id))
         {
             await ReplyAsync(stream, key, new CtrlMsg { Ok = false, Error = "Pedido sem identidade." });
+            return;
+        }
+
+        if (_store.IsBlocked(peer.Id) || _store.IsBlockedName(peer.Nickname))
+        {
+            await ReplyAsync(stream, key, new CtrlMsg { Ok = false, Error = "Pedido bloqueado neste PC." });
             return;
         }
 
@@ -243,6 +276,12 @@ internal sealed class FriendService : IDisposable
             return;
         }
 
+        if (contact.Blocked)
+        {
+            await ReplyAsync(stream, key, new CtrlMsg { Ok = false, Error = "Contato bloqueado neste PC." });
+            return;
+        }
+
         var decision = await _onConnectRequest(contact.ToProfile(), msg.Source ?? "arquivo");
         if (!decision.Accepted)
         {
@@ -257,7 +296,7 @@ internal sealed class FriendService : IDisposable
     private async Task HandleTransferInviteAsync(Stream stream, byte[] key, CtrlMsg msg)
     {
         var contact = _store.Contacts.FirstOrDefault(c => c.Id == msg.Id);
-        if (contact is null || string.IsNullOrWhiteSpace(msg.Invite))
+        if (contact is null || contact.Blocked || string.IsNullOrWhiteSpace(msg.Invite))
         {
             await ReplyAsync(stream, key, new CtrlMsg { Ok = false, Error = "Convite inválido." });
             return;

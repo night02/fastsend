@@ -11,6 +11,10 @@ internal sealed record RoomRecord(string Code, string Invite, DateTime CreatedAt
 internal sealed class RoomStore
 {
     private const int MaxRooms = 24;
+
+    /// <summary>Validade da sala curta. Mesmo valor no CLI (lib/room-store.js).</summary>
+    public static readonly TimeSpan Ttl = TimeSpan.FromMinutes(30);
+
     private readonly string _path;
 
     public IReadOnlyList<RoomRecord> Rooms { get; private set; }
@@ -36,7 +40,30 @@ internal sealed class RoomStore
     public string? Find(string? code)
     {
         var normalized = RoomCode.Normalize(code);
-        return Rooms.FirstOrDefault(r => r.Code == normalized)?.Invite;
+        var room = Rooms.FirstOrDefault(r => r.Code == normalized);
+        if (room is null) return null;
+        if (DateTime.UtcNow - room.CreatedAt > Ttl)
+        {
+            Remove(normalized);
+            return null;
+        }
+        return room.Invite;
+    }
+
+    public DateTime? ExpiresAt(string? code)
+    {
+        var normalized = RoomCode.Normalize(code);
+        var room = Rooms.FirstOrDefault(r => r.Code == normalized);
+        return room is null ? null : room.CreatedAt.Add(Ttl);
+    }
+
+    public void Remove(string? code)
+    {
+        var normalized = RoomCode.Normalize(code);
+        var list = Rooms.Where(r => r.Code != normalized).ToList();
+        if (list.Count == Rooms.Count) return;
+        Rooms = list;
+        Save();
     }
 
     private List<RoomRecord> Load()
@@ -46,7 +73,8 @@ internal sealed class RoomStore
             if (!File.Exists(_path)) return new List<RoomRecord>();
             var dto = JsonSerializer.Deserialize<RoomStoreDto>(File.ReadAllText(_path));
             return (dto?.Rooms ?? new List<RoomRecordDto>())
-                .Where(r => RoomCode.IsValid(r.Code) && !string.IsNullOrWhiteSpace(r.Invite))
+                .Where(r => RoomCode.IsValid(r.Code) && !string.IsNullOrWhiteSpace(r.Invite) &&
+                            DateTime.UtcNow - (r.CreatedAt == default ? DateTime.UtcNow : r.CreatedAt) <= Ttl)
                 .Select(r => new RoomRecord(RoomCode.Normalize(r.Code), r.Invite!, r.CreatedAt == default ? DateTime.UtcNow : r.CreatedAt))
                 .OrderByDescending(r => r.CreatedAt)
                 .Take(MaxRooms)

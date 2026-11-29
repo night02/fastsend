@@ -28,6 +28,12 @@ internal sealed class MainForm : Form
     private (string Code, string Destination, string From)? _queuedDownload;
     private string? _currentFullInvite;
     private string? _currentRoomCode;
+    private string[] _sourcePaths = Array.Empty<string>();
+    private string? _lastTransferPath;
+    private string? _partialPath;
+    private readonly Dictionary<string, bool> _presence = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Windows.Forms.Timer _roomTimer = new() { Interval = 15_000 };
+    private readonly System.Windows.Forms.Timer _presenceTimer = new() { Interval = 30_000 };
 
     private readonly StatusChip _chipStatus;
     private readonly StatusChip _chipUpdate;
@@ -111,7 +117,12 @@ internal sealed class MainForm : Form
     private readonly Label _eta;
     private readonly Label _conns;
     private readonly Label _status;
-    private readonly Button _pause;
+    private readonly RoundedButton _pause;
+    private readonly RoundedButton _cancel;
+    private readonly RoundedButton _revokeRoom;
+    private readonly RoundedButton _historyAll;
+    private readonly RoundedButton _renameFriend;
+    private readonly RoundedButton _blockFriend;
 
     public MainForm()
     {
@@ -405,15 +416,19 @@ internal sealed class MainForm : Form
         _code.Font = Design.Mono(Design.FieldFontSize);
         _code.TextAlign = HorizontalAlignment.Center;
         _codeCard.Controls.Add(_code);
-        _copyCode = MakeButton("Copiar sala", 556, 44, 130, Design.FieldHeight);
+        _copyCode = MakeButton("Copiar sala", 556, 44, 118, Design.FieldHeight);
         _copyCode.Click += (_, _) => TryCopy(_code.Text);
         _codeCard.Controls.Add(_copyCode);
-        _copyFullCode = MakeButton("Copiar FS-...", 696, 44, 140, Design.FieldHeight);
+        _copyFullCode = MakeButton("Copiar FS-...", 684, 44, 128, Design.FieldHeight);
         _copyFullCode.Click += (_, _) => TryCopy(_currentFullInvite ?? _code.Text);
         _codeCard.Controls.Add(_copyFullCode);
-        var showRoomQr = MakeButton("QR", 846, 44, 130, Design.FieldHeight);
+        var showRoomQr = MakeButton("QR", 822, 44, 60, Design.FieldHeight);
         showRoomQr.Click += ShowRoomQr_Click;
         _codeCard.Controls.Add(showRoomQr);
+        _revokeRoom = MakeButton("Revogar", 892, 44, 84, Design.FieldHeight);
+        _revokeRoom.Font = Design.Ui(9.5f, FontStyle.Bold);
+        _revokeRoom.Click += RevokeRoom_Click;
+        _codeCard.Controls.Add(_revokeRoom);
         content.Controls.Add(_codeCard);
 
         // Recebimento
@@ -484,7 +499,16 @@ internal sealed class MainForm : Form
         var sendToFriend = MakeButton("Enviar arquivos", 644, 132, 332, 44);
         sendToFriend.Click += SendToFriend_Click;
         _friendsCard.Controls.Add(sendToFriend);
-        var removeFriend = MakeButton("Remover contato", 644, 188, 332, 44);
+        _renameFriend = MakeButton("Renomear", 644, 188, 100, 44);
+        _renameFriend.Font = Design.Ui(9.5f, FontStyle.Bold);
+        _renameFriend.Click += RenameFriend_Click;
+        _friendsCard.Controls.Add(_renameFriend);
+        _blockFriend = MakeButton("Bloquear", 752, 188, 100, 44);
+        _blockFriend.Font = Design.Ui(9.5f, FontStyle.Bold);
+        _blockFriend.Click += BlockFriend_Click;
+        _friendsCard.Controls.Add(_blockFriend);
+        var removeFriend = MakeButton("Remover", 860, 188, 116, 44);
+        removeFriend.Font = Design.Ui(9.5f, FontStyle.Bold);
         removeFriend.Click += RemoveFriend_Click;
         _friendsCard.Controls.Add(removeFriend);
         _friendStatus = new Label
@@ -737,10 +761,19 @@ internal sealed class MainForm : Form
             Font = Design.Mono(9, FontStyle.Bold),
             ForeColor = Design.Faint,
             BackColor = Design.Panel,
-            Location = new Point(700, 20),
-            Size = new Size(276, 20),
+            Location = new Point(560, 20),
+            Size = new Size(180, 20),
             TextAlign = ContentAlignment.MiddleRight,
         });
+        _historyAll = MakeButton("Ver histórico", 756, 14, 220, 32);
+        _historyAll.Font = Design.Ui(9.5f, FontStyle.Bold);
+        _historyAll.Click += (_, _) =>
+        {
+            using var form = new HistoryForm(_settings);
+            form.ShowDialog(this);
+            RefreshHistory();
+        };
+        _historyCard.Controls.Add(_historyAll);
         _historyList = new DarkInput
         {
             Location = new Point(24, 52),
@@ -791,12 +824,15 @@ internal sealed class MainForm : Form
             ForeColor = Design.Muted,
             BackColor = Design.Panel,
             Location = new Point(24, 108),
-            Size = new Size(780, 22),
+            Size = new Size(620, 22),
         };
         _progressCard.Controls.Add(_status);
-        _pause = MakeButton("Pausar", 820, 106, 156, 26);
+        _pause = MakeButton("Pausar", 652, 102, 150, 32);
         _pause.Click += Pause_Click;
         _progressCard.Controls.Add(_pause);
+        _cancel = MakeButton("Cancelar", 812, 102, 150, 32);
+        _cancel.Click += Cancel_Click;
+        _progressCard.Controls.Add(_cancel);
         _progressCard.Controls.Add(new Label
         {
             Text = "Dica: mantenha o app aberto enquanto a transferência estiver ativa.",
@@ -831,7 +867,18 @@ internal sealed class MainForm : Form
         UpdateNetworkStatus();
         SetupTray();
 
+        _pause.Enabled = false;
+        _cancel.Enabled = false;
+        _revokeRoom.Enabled = false;
+
+        _roomTimer.Tick += (_, _) => RefreshRoomTimer();
+        _roomTimer.Start();
+        _presenceTimer.Tick += (_, _) => _ = RefreshPresenceAsync();
+        _presenceTimer.Start();
+
         ShowSection(0);
+        var version = UpdateService.CurrentVersion;
+        var firstRunThisVersion = !string.Equals(_settings.LastSeenVersion, version, StringComparison.OrdinalIgnoreCase);
         Load += async (_, _) =>
         {
             _friendStatus.Text = _friends.Listening
@@ -839,6 +886,20 @@ internal sealed class MainForm : Form
                 : $"Serviço de amizade indisponível (porta {CtrlProto.ControlPort} ocupada).";
             RefreshFriendStatus();
             await CheckUpdatesAsync(true);
+            if (firstRunThisVersion)
+            {
+                Ui(() =>
+                {
+                    if (_notes.Text.StartsWith("Nenhuma atualização", StringComparison.OrdinalIgnoreCase) ||
+                        _notes.Text.StartsWith("Não foi possível", StringComparison.OrdinalIgnoreCase) ||
+                        string.IsNullOrWhiteSpace(_notes.Text))
+                    {
+                        _notes.Text = WhatsNew.Text(version);
+                        _updateStatus.Text = "Novidades nesta versão. " + _updateStatus.Text;
+                    }
+                });
+                _settings.MarkVersionSeen(version);
+            }
         };
     }
 
@@ -896,6 +957,61 @@ internal sealed class MainForm : Form
         }
     }
 
+    // ---------- Sala segura ----------
+
+    private void RefreshRoomTimer()
+    {
+        if (IsDisposed) return;
+        Ui(() =>
+        {
+            if (string.IsNullOrWhiteSpace(_currentRoomCode))
+            {
+                _roomHint.Text = "Mande só os 6 caracteres. O código FS-... completo continua aceito.";
+                _revokeRoom.Enabled = false;
+                return;
+            }
+            var expires = _rooms.ExpiresAt(_currentRoomCode) ?? _discovery.RoomExpiresAt;
+            if (expires is null || DateTime.UtcNow >= expires.Value)
+            {
+                RevokeRoom(silent: true);
+                return;
+            }
+            var left = expires.Value - DateTime.UtcNow;
+            _roomHint.Text = $"Sala ativa por mais {Math.Ceiling(left.TotalMinutes):0} min (até {expires.Value.ToLocalTime():HH:mm}). Mande só os 6 caracteres.";
+            _revokeRoom.Enabled = true;
+        });
+    }
+
+    private void RevokeRoom_Click(object? sender, EventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_currentRoomCode)) return;
+        if (AppDialog.Show("Revogar a sala agora? O convite deixa de valer e o envio é encerrado.",
+                "FastSend", MessageBoxButtons.YesNo, MessageBoxIcon.Question, this) == DialogResult.Yes)
+            RevokeRoom();
+    }
+
+    private void RevokeRoom(bool silent = false)
+    {
+        var code = _currentRoomCode;
+        _discovery.StopRoom();
+        if (!string.IsNullOrWhiteSpace(code)) _rooms.Remove(code);
+        _sender?.Dispose();
+        _sender = null;
+        _currentRoomCode = null;
+        _currentFullInvite = null;
+        _code.Clear();
+        _gate.Reset();
+        SetPaused(false);
+        _revokeRoom.Enabled = false;
+        _roomHint.Text = "Mande só os 6 caracteres. O código FS-... completo continua aceito.";
+        Ui(() =>
+        {
+            _status.Text = silent ? "sala expirada" : "sala revogada";
+            _chipStatus.Text = "Pronto";
+            _chipStatus.DotColor = Design.Success;
+        });
+    }
+
     // ---------- Perfil e amigos ----------
 
     private void RefreshProfile()
@@ -920,12 +1036,38 @@ internal sealed class MainForm : Form
     private void RefreshContacts()
     {
         _contacts.Items.Clear();
-        foreach (var contact in _store.Contacts) _contacts.Items.Add(contact);
+        foreach (var contact in _store.Contacts)
+            _contacts.Items.Add(_presence.TryGetValue(contact.Id, out var online) ? contact with { Online = online } : contact);
         if (_contacts.Items.Count > 0) _contacts.SelectedIndex = 0;
         else RefreshFriendStatus();
     }
 
     private void Contact_SelectedIndexChanged(object? sender, EventArgs e) => RefreshFriendStatus();
+
+    private async Task RefreshPresenceAsync()
+    {
+        if (IsDisposed || _updating) return;
+        var contacts = _store.Contacts.Where(c => !c.Blocked).ToArray();
+        if (contacts.Length == 0) return;
+        foreach (var contact in contacts)
+        {
+            try
+            {
+                var (online, _) = await _friends.PingContactAsync(contact);
+                _presence[contact.Id] = online;
+            }
+            catch
+            {
+                _presence[contact.Id] = false;
+            }
+        }
+        Ui(() =>
+        {
+            if (IsDisposed) return;
+            RefreshContacts();
+            RefreshFriendStatus();
+        });
+    }
 
     private void RefreshFriendStatus()
     {
@@ -934,14 +1076,29 @@ internal sealed class MainForm : Form
             _friendStatus.Text = _settings.PendingRequests.Count > 0
                 ? $"{_settings.PendingRequests.Count} pedido(s) pendente(s). Use “Reenviar pedido”."
                 : "Selecione um contato para enviar arquivos.";
+            _renameFriend.Enabled = false;
+            _blockFriend.Enabled = false;
             return;
         }
 
+        _renameFriend.Enabled = true;
+        _blockFriend.Enabled = true;
         var endpoints = string.Join(", ", contact.Endpoints.Take(3).Select(e => e.Host));
+        var state = contact.Blocked
+            ? "bloqueado neste PC"
+            : contact.Online switch
+            {
+                true => "online",
+                false => "offline",
+                _ => "presença desconhecida",
+            };
+        var alias = string.IsNullOrWhiteSpace(contact.Alias) ? "sem apelido local" : "apelido: " + contact.Alias;
         _friendStatus.Text =
+            $"{contact.DisplayName} · {state} · {alias}\n" +
             $"Chave: {CtrlProto.KeyId(contact.Secret)}\n" +
-            $"Endereços: {endpoints}\n" +
-            $"Adicionado: {contact.AddedAt:dd/MM/yyyy HH:mm}";
+            $"Endereços: {endpoints}";
+        _renameFriend.Enabled = true;
+        _blockFriend.Text = contact.Blocked ? "Desbloquear" : "Bloquear";
     }
 
     private void UpdateNetworkStatus()
@@ -986,6 +1143,8 @@ internal sealed class MainForm : Form
         _checkFriend.Enabled = false;
         _friendStatus.Text = "Verificando " + contact.Name + "...";
         var (online, message) = await _friends.PingContactAsync(contact);
+        _presence[contact.Id] = online;
+        RefreshContacts();
         _friendStatus.Text = $"{(online ? "● online" : "● offline")} — {message}\n" +
                              $"Chave: {CtrlProto.KeyId(contact.Secret)}";
         _friendStatus.ForeColor = online ? Design.Success : Design.Warn;
@@ -1178,21 +1337,36 @@ internal sealed class MainForm : Form
             return;
         }
 
-        var source = ChooseSource();
-        if (source is null) return;
+        Archive? archive;
+        if (_sourcePaths.Length > 1)
+        {
+            archive = BuildArchive();
+            if (archive is null) return;
+        }
+        else
+        {
+            var source = ChooseSource();
+            if (source is null) return;
+            archive = Archive.FromSource(source);
+        }
+        _lastTransferPath = Path.GetDirectoryName(archive.Files.First().FullPath) ?? archive.Root;
+        _partialPath = null;
 
         _busy = true;
-        _friendStatus.Text = "Pedindo autorização para " + contact.Name + "...";
+        _friendStatus.Text = "Pedindo autorização para " + contact.DisplayName + "...";
         _friendStatus.ForeColor = Design.Warn;
         _chipStatus.Text = "Conectando";
         _chipStatus.DotColor = Design.Warn;
         try
         {
-            await _friends.SendConnectRequestAsync(contact, DisplayName(source));
+            await _friends.SendConnectRequestAsync(contact, archive.DisplayName);
 
             SaveRemoteSettings();
             SetPaused(false);
+            _gate.Reset();
             _sender?.Dispose();
+            _pause.Enabled = true;
+            _cancel.Enabled = true;
             var port = (int)_port.Value;
             var chunk = (int)_chunk.Value;
             var root = RandomNumberGenerator.GetBytes(16);
@@ -1200,7 +1374,7 @@ internal sealed class MainForm : Form
             var roomCode = RoomCode.New();
             var bytesPerSecond = _settings.SpeedLimitMb * 1024L * 1024L;
 
-            _sender = await Task.Run(() => Sender.StartAsync(source, port, root, chunk, OnStatus, bytesPerSecond, _gate));
+            _sender = await Task.Run(() => Sender.StartAsync(archive, port, root, chunk, OnStatus, bytesPerSecond, _gate));
             _rooms.Add(roomCode, inviteCode);
             _discovery.PublishRoom(roomCode, inviteCode);
             await _friends.SendInviteAsync(contact, roomCode);
@@ -1222,9 +1396,38 @@ internal sealed class MainForm : Form
         finally
         {
             _busy = false;
+            _pause.Enabled = false;
+            _cancel.Enabled = false;
             TryAutoInstallPending();
             TryStartQueuedDownload();
         }
+    }
+
+    private void RenameFriend_Click(object? sender, EventArgs e)
+    {
+        if (_contacts.SelectedItem is not Contact contact) return;
+        var alias = InputDialog.Show("Apelido local para " + contact.DisplayName + " (não é enviado ao outro PC).",
+            "Renomear contato", contact.Alias ?? contact.DisplayName, this);
+        if (alias is null) return;
+        _store.SetAlias(contact.Id, alias);
+        RefreshContacts();
+        _friendStatus.Text = "Apelido salvo neste PC: " + (string.IsNullOrWhiteSpace(alias) ? contact.Name : alias);
+    }
+
+    private void BlockFriend_Click(object? sender, EventArgs e)
+    {
+        if (_contacts.SelectedItem is not Contact contact) return;
+        var unblock = contact.Blocked;
+        if (!unblock && AppDialog.Show("Bloquear " + contact.DisplayName + " neste PC?\n\n" +
+                "Pedidos, conexões e convites desse contato serão recusados.",
+                "FastSend", MessageBoxButtons.YesNo, MessageBoxIcon.Question, this) != DialogResult.Yes) return;
+        _store.SetBlocked(contact.Id, !unblock);
+        if (!unblock) _presence.Remove(contact.Id);
+        RefreshContacts();
+        RefreshFriendStatus();
+        _friendStatus.Text = unblock
+            ? contact.DisplayName + " desbloqueado neste PC."
+            : contact.DisplayName + " bloqueado neste PC.";
     }
 
     private void RemoveFriend_Click(object? sender, EventArgs e)
@@ -1235,6 +1438,7 @@ internal sealed class MainForm : Form
         if (confirm != DialogResult.Yes) return;
         _friends.ForgetContact(contact);
         _store.Remove(contact.Id);
+        _presence.Remove(contact.Id);
         RefreshContacts();
         _friendStatus.Text = contact.Name + " removido.";
     }
@@ -1373,7 +1577,8 @@ internal sealed class MainForm : Form
         {
             try
             {
-                using var form = new FriendRequestForm(peer);
+                _settings.PrunePending();
+                using var form = new FriendRequestForm(peer, _settings.PendingRequests.Count);
                 tcs.TrySetResult(form.ShowDialog(this) == DialogResult.OK);
             }
             catch (Exception ex)
@@ -1434,16 +1639,19 @@ internal sealed class MainForm : Form
 
     private void ApplyDroppedSource(string[] paths)
     {
-        var path = paths.FirstOrDefault(p => Directory.Exists(p) || File.Exists(p));
-        if (path is null)
+        var valid = paths.Where(p => Directory.Exists(p) || File.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (valid.Length == 0)
         {
             AppDialog.Show("O item arrastado não é um arquivo nem uma pasta válida.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        if (paths.Length > 1)
-            AppDialog.Show("Vários itens recebidos. Use um arquivo por vez ou coloque-os em uma pasta e arraste a pasta.", "FastSend");
-        _source.Text = path;
-        _status.Text = "Origem definida: " + Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar));
+        _sourcePaths = valid;
+        _source.Text = valid.Length == 1
+            ? valid[0]
+            : string.Join("  |  ", valid.Select(p => Path.GetFileName(p.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))));
+        _status.Text = valid.Length == 1
+            ? "Origem definida: " + Path.GetFileName(valid[0].TrimEnd(Path.DirectorySeparatorChar))
+            : $"Origem definida: {valid.Length} itens para enviar juntos.";
     }
 
     private void ApplyDroppedDestination(string[] paths)
@@ -1463,7 +1671,11 @@ internal sealed class MainForm : Form
         try
         {
             using var dialog = new FolderPickerForm("Escolha a pasta para compartilhar", _source.Text);
-            if (dialog.ShowDialog(this) == DialogResult.OK) _source.Text = dialog.SelectedPath;
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                _source.Text = dialog.SelectedPath;
+                _sourcePaths = new[] { dialog.SelectedPath };
+            }
         }
         catch (Exception ex)
         {
@@ -1476,7 +1688,11 @@ internal sealed class MainForm : Form
         try
         {
             using var dialog = new OpenFileDialog { Title = "Escolha o arquivo", CheckFileExists = true };
-            if (dialog.ShowDialog(this) == DialogResult.OK) _source.Text = dialog.FileName;
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                _source.Text = dialog.FileName;
+                _sourcePaths = new[] { dialog.FileName };
+            }
         }
         catch (Exception ex)
         {
@@ -1508,16 +1724,40 @@ internal sealed class MainForm : Form
             if (folder == DialogResult.Yes)
             {
                 using var dialog = new FolderPickerForm("Escolha a pasta para enviar", _source.Text);
-                return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
+                var picked = dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
+                if (picked is not null) _sourcePaths = new[] { picked };
+                return picked;
             }
             using var file = new OpenFileDialog { Title = "Escolha o arquivo", CheckFileExists = true };
-            return file.ShowDialog(this) == DialogResult.OK ? file.FileName : null;
+            var path = file.ShowDialog(this) == DialogResult.OK ? file.FileName : null;
+            if (path is not null) _sourcePaths = new[] { path };
+            return path;
         }
         catch (Exception ex)
         {
             Fail(ex, "Erro ao abrir seletor");
             return null;
         }
+    }
+
+    private Archive? BuildArchive()
+    {
+        if (_sourcePaths.Length > 1 && _sourcePaths.All(p => Directory.Exists(p) || File.Exists(p)))
+        {
+            try { return Archive.FromPaths(_sourcePaths); }
+            catch (Exception ex) { Fail(ex, "Erro ao preparar os arquivos"); return null; }
+        }
+
+        var source = _source.Text.Trim();
+        if (_sourcePaths.Length == 1 && string.Equals(source, _sourcePaths[0], StringComparison.OrdinalIgnoreCase))
+            source = _sourcePaths[0];
+        if (!Directory.Exists(source) && !File.Exists(source))
+        {
+            AppDialog.Show("Escolha uma pasta ou arquivo válido.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return null;
+        }
+        try { return Archive.FromSource(source); }
+        catch (Exception ex) { Fail(ex, "Erro ao preparar o arquivo"); return null; }
     }
 
     private void Paste_Click(object? sender, EventArgs e)
@@ -1537,12 +1777,10 @@ internal sealed class MainForm : Form
     private async void Create_Click(object? sender, EventArgs e)
     {
         if (_busy || _updating) return;
-        var source = _source.Text.Trim();
-        if (!Directory.Exists(source) && !File.Exists(source))
-        {
-            AppDialog.Show("Escolha uma pasta ou arquivo válido.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
+        var archive = BuildArchive();
+        if (archive is null) return;
+        _lastTransferPath = Path.GetDirectoryName(archive.Files.First().FullPath) ?? archive.Root;
+        _partialPath = null;
 
         _busy = true;
         _create.Enabled = false;
@@ -1559,8 +1797,12 @@ internal sealed class MainForm : Form
             var roomCode = RoomCode.New();
             var bytesPerSecond = _settings.SpeedLimitMb * 1024L * 1024L;
 
+            SetPaused(false);
+            _gate.Reset();
             _sender?.Dispose();
-            _sender = await Task.Run(() => Sender.StartAsync(source, port, root, chunk, OnStatus, bytesPerSecond, _gate));
+            _pause.Enabled = true;
+            _cancel.Enabled = true;
+            _sender = await Task.Run(() => Sender.StartAsync(archive, port, root, chunk, OnStatus, bytesPerSecond, _gate));
 
             _rooms.Add(roomCode, inviteCode);
             _discovery.PublishRoom(roomCode, inviteCode);
@@ -1577,6 +1819,8 @@ internal sealed class MainForm : Form
         finally
         {
             _busy = false;
+            _pause.Enabled = false;
+            _cancel.Enabled = false;
             _create.Enabled = true;
             _create.Text = "Criar convite e hospedar";
             TryAutoInstallPending();
@@ -1603,8 +1847,13 @@ internal sealed class MainForm : Form
 
         _busy = true;
         SetPaused(false);
+        _gate.Reset();
+        _lastTransferPath = Path.GetFullPath(destination);
+        _partialPath = _lastTransferPath;
         _recvCode.Text = code;
         _dest.Text = destination;
+        _pause.Enabled = true;
+        _cancel.Enabled = true;
         _download.Enabled = false;
         _download.Text = "Baixando...";
         _chipStatus.Text = "Baixando";
@@ -1616,6 +1865,15 @@ internal sealed class MainForm : Form
             await Task.Run(() => Receiver.RunAsync(invite, destination, (int)_workers.Value, _force.Checked, OnStatus, _gate));
             AppDialog.Show("Download concluído e verificado!" + (requestedBy is null ? "" : " De " + requestedBy + "."), "FastSend");
         }
+        catch (OperationCanceledException)
+        {
+            Ui(() =>
+            {
+                _status.Text = "download cancelado";
+                _chipStatus.Text = "Cancelado";
+                _chipStatus.DotColor = Design.Warn;
+            });
+        }
         catch (Exception ex)
         {
             Fail(ex, "Erro no download");
@@ -1623,6 +1881,8 @@ internal sealed class MainForm : Form
         finally
         {
             _busy = false;
+            _pause.Enabled = false;
+            _cancel.Enabled = false;
             _download.Enabled = true;
             _download.Text = "Baixar agora";
             TryAutoInstallPending();
@@ -1631,6 +1891,44 @@ internal sealed class MainForm : Form
     }
 
     private void Pause_Click(object? sender, EventArgs e) => SetPaused(!_gate.Paused);
+
+    private void Cancel_Click(object? sender, EventArgs e)
+    {
+        if (!_busy || _gate.Canceled) return;
+        var answer = AppDialog.Show("Cancelar a transferência?\n\nSim = manter o parcial para retomar depois.\n" +
+                "Não = apagar o parcial salvo neste PC.",
+            "Cancelar transferência", MessageBoxButtons.YesNo, MessageBoxIcon.Question, this);
+        if (answer != DialogResult.Yes && answer != DialogResult.No) return;
+
+        if (_sender is not null) RevokeRoom(silent: true);
+        if (answer == DialogResult.No) DeletePartial(_partialPath);
+        _gate.Cancel();
+        Ui(() =>
+        {
+            _status.Text = "cancelado";
+            _chipStatus.Text = "Cancelado";
+            _chipStatus.DotColor = Design.Warn;
+            _pause.Enabled = false;
+            _cancel.Enabled = false;
+        });
+    }
+
+    private static void DeletePartial(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            var part = Path.GetFullPath(path) + ".part";
+            if (Directory.Exists(part)) Directory.Delete(part, true);
+            else if (File.Exists(part)) File.Delete(part);
+            var state = part + ".fastsend-state.json";
+            if (File.Exists(state)) File.Delete(state);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error(ex, "cancel-cleanup");
+        }
+    }
 
     private void SetPaused(bool paused)
     {
@@ -1668,6 +1966,13 @@ internal sealed class MainForm : Form
                 ? "pausado"
                 : status.Error is not null ? "erro: " + status.Error : status.Text;
 
+            if (status.Text == "cancelado")
+            {
+                _chipStatus.Text = "Cancelado";
+                _chipStatus.DotColor = Design.Warn;
+                return;
+            }
+
             if (status.Error is null && ratio >= 1 && status.Text == "concluído")
             {
                 _chipStatus.Text = "Concluído";
@@ -1682,7 +1987,8 @@ internal sealed class MainForm : Form
                         status.Total,
                         true,
                         DateTime.UtcNow,
-                        null));
+                        null,
+                        _lastTransferPath));
                     RefreshHistory();
                 }
             }
@@ -1872,6 +2178,13 @@ internal sealed class MainForm : Form
             return;
         }
 
+        if (!string.IsNullOrWhiteSpace(_currentRoomCode))
+        {
+            _rooms.Remove(_currentRoomCode);
+            _discovery.StopRoom();
+        }
+        _roomTimer.Stop();
+        _presenceTimer.Stop();
         _sender?.Dispose();
         _discovery?.Dispose();
         _friends?.Dispose();

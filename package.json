@@ -7,6 +7,13 @@
   "scripts": {
     "start": "node fastsend.js",
     "test": "node test/local-test.mjs",
-    "test:cli": "node test/cli-test.mjs"
+    "test:cli": "node test/cli-test.mjs",
+    "test:ui": "powershell -NoProfile -ExecutionPolicy Bypass -File test\\ui-smoke.ps1",
+    "test:ui:check": "powershell -NoProfile -ExecutionPolicy Bypass -File test\\ui-check.ps1",
+    "test:ui:drop": "powershell -NoProfile -ExecutionPolicy Bypass -File test\\drop-test.ps1",
+    "test:ui:dump": "powershell -NoProfile -ExecutionPolicy Bypass -File test\\ui-dump.ps1",
+    "test:ui:ocr": "powershell -NoProfile -ExecutionPolicy Bypass -File test\\ocr-section.ps1",
+    "test:ui:full": "powershell -NoProfile -ExecutionPolicy Bypass -File test\\ui-full.ps1",
+    "test:ui:click": "powershell -NoProfile -ExecutionPolicy Bypass -File test\\ui-click.ps1"
   }
 }

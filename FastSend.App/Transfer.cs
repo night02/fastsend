@@ -88,21 +88,33 @@ internal sealed class RateLimiter
     }
 }
 
-/// <summary>Barreira cooperativa para pausar/retomar transferências ativas.</summary>
+/// <summary>Barreira cooperativa para pausar/retomar/cancelar transferências ativas.</summary>
 internal sealed class TransferGate
 {
     private readonly object _sync = new();
     private TaskCompletionSource? _resume;
+    private CancellationTokenSource _cancel = new();
 
     public bool Paused
     {
         get { lock (_sync) return _resume is not null; }
     }
 
+    public bool Canceled
+    {
+        get { lock (_sync) return _cancel.IsCancellationRequested; }
+    }
+
+    public CancellationToken Token
+    {
+        get { lock (_sync) return _cancel.Token; }
+    }
+
     public void Pause()
     {
         lock (_sync)
         {
+            if (_cancel.IsCancellationRequested) return;
             _resume ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
     }
@@ -118,11 +130,44 @@ internal sealed class TransferGate
         waiting?.TrySetResult();
     }
 
+    /// <summary>Cancela a transferência e acorda quem estiver aguardando a pausa.</summary>
+    public void Cancel()
+    {
+        TaskCompletionSource? waiting;
+        CancellationToken token;
+        lock (_sync)
+        {
+            waiting = _resume;
+            _resume = null;
+            if (!_cancel.IsCancellationRequested) _cancel.Cancel();
+            token = _cancel.Token;
+        }
+        waiting?.TrySetCanceled(token);
+    }
+
+    /// <summary>Prepara a barreira para a próxima transferência.</summary>
+    public void Reset()
+    {
+        lock (_sync)
+        {
+            _resume = null;
+            if (!_cancel.IsCancellationRequested) _cancel.Dispose();
+            _cancel = new CancellationTokenSource();
+        }
+    }
+
     public async Task WaitAsync()
     {
         Task? wait;
-        lock (_sync) wait = _resume?.Task;
-        if (wait is not null) await wait;
+        CancellationToken token;
+        lock (_sync)
+        {
+            token = _cancel.Token;
+            wait = _resume?.Task;
+        }
+        token.ThrowIfCancellationRequested();
+        if (wait is not null) await wait.WaitAsync(token);
+        token.ThrowIfCancellationRequested();
     }
 }
 
@@ -145,7 +190,7 @@ internal sealed class Sender : IDisposable
     private bool _running = true;
 
     private Sender(
-        string source,
+        Archive archive,
         int port,
         byte[] root,
         int chunkMb,
@@ -155,7 +200,7 @@ internal sealed class Sender : IDisposable
     {
         _root = root;
         _fid = Proto.FileId(root);
-        _archive = Archive.FromSource(source);
+        _archive = archive;
         _chunkSize = Math.Max(1, chunkMb) * 1024 * 1024;
         _chunks = Math.Max(1, (_archive.TotalSize + _chunkSize - 1) / _chunkSize);
         _update = update;
@@ -165,8 +210,19 @@ internal sealed class Sender : IDisposable
         _listener = new TcpListener(IPAddress.Any, port);
     }
 
-    public static async Task<Sender> StartAsync(
+    public static Task<Sender> StartAsync(
         string source,
+        int port,
+        byte[] root,
+        int chunkMb,
+        Action<TransferStatus> update,
+        long bytesPerSecond = 0,
+        TransferGate? gate = null) =>
+        StartAsync(Archive.FromSource(source), port, root, chunkMb, update, bytesPerSecond, gate);
+
+    /// <summary>Hospeda um conjunto de arquivos/pastas já montado no Archive.</summary>
+    public static async Task<Sender> StartAsync(
+        Archive archive,
         int port,
         byte[] root,
         int chunkMb,
@@ -174,7 +230,7 @@ internal sealed class Sender : IDisposable
         long bytesPerSecond = 0,
         TransferGate? gate = null)
     {
-        var sender = new Sender(source, port, root, chunkMb, update, bytesPerSecond, gate);
+        var sender = new Sender(archive, port, root, chunkMb, update, bytesPerSecond, gate);
         sender._listener.Start();
         sender.Publish("esperando receptor");
         _ = Task.Run(sender.AcceptLoopAsync);
@@ -184,12 +240,19 @@ internal sealed class Sender : IDisposable
 
     private async Task AcceptLoopAsync()
     {
+        var token = _gate?.Token ?? CancellationToken.None;
         while (_running)
         {
             TcpClient client;
             try
             {
-                client = await _listener.AcceptTcpClientAsync();
+                token.ThrowIfCancellationRequested();
+                client = await _listener.AcceptTcpClientAsync().WaitAsync(token);
+            }
+            catch (OperationCanceledException)
+            {
+                Publish("cancelado");
+                break;
             }
             catch
             {
@@ -208,21 +271,23 @@ internal sealed class Sender : IDisposable
         var reader = new SocketReader(stream);
         using var archiveReader = _archive.OpenReader();
         var connected = false;
+        var token = _gate?.Token ?? CancellationToken.None;
 
         try
         {
-            var key = await Proto.HandshakeServerAsync(reader, _root);
+            var key = await Proto.HandshakeServerAsync(reader, _root).WaitAsync(token);
             connected = true;
             Interlocked.Increment(ref _connections);
             Publish("enviando");
 
             while (true)
             {
-                var msg = await Proto.RecvJsonAsync<Msg>(reader, key);
+                token.ThrowIfCancellationRequested();
+                var msg = await Proto.RecvJsonAsync<Msg>(reader, key).WaitAsync(token);
                 if (msg.Op == "manifest")
                 {
-                    var manifest = await GetManifestAsync();
-                    await Proto.SendJsonAsync(stream, key, manifest);
+                    var manifest = await GetManifestAsync().WaitAsync(token);
+                    await Proto.SendJsonAsync(stream, key, manifest).WaitAsync(token);
                 }
                 else if (msg.Op == "chunk")
                 {
@@ -243,7 +308,7 @@ internal sealed class Sender : IDisposable
                         stream,
                         key,
                         Proto.MakeChunk(i, buffer, read),
-                        Proto.ChunkAad(_fid, i));
+                        Proto.ChunkAad(_fid, i)).WaitAsync(token);
 
                     _progress.Mark(i, read);
                     Publish("enviando");
@@ -267,7 +332,7 @@ internal sealed class Sender : IDisposable
             if (connected)
             {
                 Interlocked.Decrement(ref _connections);
-                Publish("esperando receptor");
+                Publish(_gate?.Canceled == true ? "cancelado" : "esperando receptor");
             }
             client.Dispose();
         }
@@ -401,7 +466,9 @@ internal static class Receiver
         TransferGate? gate = null)
     {
         var started = DateTime.UtcNow;
-        var manifest = await FetchManifestAsync(invite);
+        var token = gate?.Token ?? CancellationToken.None;
+        token.ThrowIfCancellationRequested();
+        var manifest = await FetchManifestAsync(invite).WaitAsync(token);
         if (manifest.Ok == false) throw new IOException(manifest.Error ?? "Falha no manifesto.");
 
         var chunkSize = manifest.ChunkSize > 0 ? manifest.ChunkSize : 16 * 1024 * 1024;
@@ -467,16 +534,17 @@ internal static class Receiver
         {
             while (scheduler.Remaining > 0)
             {
+                token.ThrowIfCancellationRequested();
                 if (gate is not null) await gate.WaitAsync();
                 TcpClient? client = null;
                 var connected = false;
                 try
                 {
-                    client = await NetHelpers.ConnectAnyAsync(invite.Endpoints);
+                    client = await NetHelpers.ConnectAnyAsync(invite.Endpoints).WaitAsync(token);
                     client.NoDelay = true;
                     var stream = client.GetStream();
                     var reader = new SocketReader(stream);
-                    var key = await Proto.HandshakeClientAsync(stream, invite.Key);
+                    var key = await Proto.HandshakeClientAsync(stream, invite.Key).WaitAsync(token);
                     connected = true;
                     Interlocked.Increment(ref connections);
                     Publish("baixando");
@@ -490,12 +558,12 @@ internal static class Receiver
                         if (i < 0) break;
                         if (gate is not null) await gate.WaitAsync();
 
-                        await Proto.SendJsonAsync(stream, key, new Msg { Op = "chunk", I = i });
-                        var pt = await Proto.ReadFrameAsync(reader, key, Proto.ChunkAad(fid, i));
+                        await Proto.SendJsonAsync(stream, key, new Msg { Op = "chunk", I = i }).WaitAsync(token);
+                        var pt = await Proto.ReadFrameAsync(reader, key, Proto.ChunkAad(fid, i)).WaitAsync(token);
                         var (index, data) = Proto.ParseChunk(pt);
                         if (index != i) throw new InvalidDataException("Servidor respondeu outro chunk.");
 
-                        await writer.WriteAtAsync(i * chunkSize, data, data.Length);
+                        await writer.WriteAtAsync(i * chunkSize, data, data.Length).WaitAsync(token);
                         scheduler.Done(i);
                         progress.Mark(i, data.Length);
 
@@ -517,11 +585,12 @@ internal static class Receiver
                 {
                     client?.Dispose();
                     if (connected) Interlocked.Decrement(ref connections);
+                    if (token.IsCancellationRequested) throw new OperationCanceledException(token);
                     scheduler.FailInflight();
                     failures++;
                     Publish($"reconectando ({failures})");
                     if (failures > 200) throw;
-                    await Task.Delay(Math.Min(3000, 250 * failures));
+                    await Task.Delay(Math.Min(3000, 250 * failures)).WaitAsync(token);
                 }
             }
         }
@@ -539,6 +608,11 @@ internal static class Receiver
             Archive.Finalize(archive, destination, isFolder);
             if (File.Exists(statePath)) File.Delete(statePath);
             Publish("concluído");
+        }
+        catch (OperationCanceledException)
+        {
+            Publish("cancelado");
+            throw;
         }
         catch (Exception ex)
         {

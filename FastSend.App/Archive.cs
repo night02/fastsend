@@ -66,6 +66,53 @@ internal sealed class Archive
         throw new FileNotFoundException("Caminho de origem não encontrado.", path);
     }
 
+    /// <summary>Monta um convite com vários arquivos/pastas soltos.</summary>
+    public static Archive FromPaths(IEnumerable<string> paths)
+    {
+        var items = new List<(string Rel, string Full, long Size)>();
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Add(string relative, string full)
+        {
+            var rel = relative.Replace('\\', '/');
+            if (!used.Add(rel)) rel = $"{items.Count + 1:00}-{rel}";
+            items.Add((rel, full, new FileInfo(full).Length));
+        }
+
+        foreach (var raw in paths)
+        {
+            var path = Path.GetFullPath(raw);
+            if (Directory.Exists(path))
+            {
+                var root = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (string.IsNullOrWhiteSpace(root)) root = "pasta";
+                foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                    Add(root + "/" + Path.GetRelativePath(path, file), file);
+            }
+            else if (File.Exists(path))
+            {
+                Add(Path.GetFileName(path), path);
+            }
+            else
+            {
+                throw new FileNotFoundException("Um dos itens não existe mais.", path);
+            }
+        }
+
+        if (items.Count == 0) throw new IOException("Nenhum arquivo para enviar.");
+
+        var files = new List<FileEntry>();
+        long off = 0;
+        foreach (var item in items)
+        {
+            files.Add(new FileEntry { RelativePath = item.Rel, FullPath = item.Full, Size = item.Size, Offset = off });
+            off += item.Size;
+        }
+        var first = Path.GetDirectoryName(items[0].Full) ?? Path.GetTempPath();
+        var name = items.Count == 1 ? Path.GetFileName(items[0].Rel) : $"{items.Count} arquivos";
+        return new Archive(first, name, files, off);
+    }
+
     public static async Task<(Archive Archive, string PartPath)> PrepareOutputAsync(
         string destination,
         List<FileMsg>? fileMessages,

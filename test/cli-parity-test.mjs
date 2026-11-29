@@ -107,7 +107,16 @@ try {
     token: parsedVector.token,
   });
   assert.equal(rebuilt, vector.code, 'reconstrução byte a byte do código C#');
-  assert.throws(() => parseFriendCode(vector.code.slice(0, -1) + (vector.code.endsWith('1') ? '0' : '1')), /checksum|truncado/i);
+  // O checksum é 1 byte XOR; alterar só o último caractere pode mexer apenas
+  // nos bits de preenchimento do Base32. Testa posições reais do corpo.
+  let checksumRejected = false;
+  for (const i of [4, 8, 16, vector.code.length - 1]) {
+    const alt = vector.code.slice(0, i) + (vector.code[i] === 'A' ? 'B' : 'A') + vector.code.slice(i + 1);
+    try { parseFriendCode(alt); } catch (err) {
+      if (/checksum/i.test(err.message)) checksumRejected = true;
+    }
+  }
+  assert.ok(checksumRejected, 'checksum deveria rejeitar código alterado');
   assert.throws(() => parseFriendCode(vector.code.replace('FSF-', 'FS-')), /Esperado FSF/);
   console.log('OK vetor FSF- do C# (parse e encode idênticos).');
 

@@ -10,7 +10,8 @@ internal sealed record TransferHistoryItem(
     long Bytes,
     bool Success,
     DateTime At,
-    string? Peer);
+    string? Peer,
+    string? Path = null);
 
 /// <summary>
 /// Preferências e pequenos estados locais que não são segredos: endpoint
@@ -22,6 +23,7 @@ internal sealed class LocalSettings
 
     public string PublicHost { get; set; } = "";
     public int SpeedLimitMb { get; set; }
+    public string? LastSeenVersion { get; set; }
     public List<PendingFriendRequest> PendingRequests { get; set; } = new();
     public List<TransferHistoryItem> History { get; set; } = new();
 
@@ -42,6 +44,7 @@ internal sealed class LocalSettings
 
             settings.PublicHost = dto.PublicHost ?? "";
             settings.SpeedLimitMb = Math.Clamp(dto.SpeedLimitMb, 0, 1024);
+            settings.LastSeenVersion = string.IsNullOrWhiteSpace(dto.LastSeenVersion) ? null : dto.LastSeenVersion.Trim();
             settings.PendingRequests = (dto.Pending ?? new List<PendingDto>())
                 .Where(p => !string.IsNullOrWhiteSpace(p.Code) && p.ExpiresAt > DateTime.UtcNow)
                 .Select(p => new PendingFriendRequest(p.Code!, p.Name ?? "Amigo", p.ExpiresAt))
@@ -50,7 +53,7 @@ internal sealed class LocalSettings
                 .OrderByDescending(h => h.At)
                 .Take(30)
                 .Select(h => new TransferHistoryItem(
-                    h.Direction ?? "send", h.Name ?? "—", h.Bytes, h.Success, h.At, h.Peer))
+                    h.Direction ?? "send", h.Name ?? "—", h.Bytes, h.Success, h.At, h.Peer, h.Path))
                 .ToList();
         }
         catch (Exception ex)
@@ -68,6 +71,7 @@ internal sealed class LocalSettings
             {
                 PublicHost = PublicHost,
                 SpeedLimitMb = SpeedLimitMb,
+                LastSeenVersion = LastSeenVersion,
                 Pending = PendingRequests
                     .Where(p => p.ExpiresAt > DateTime.UtcNow)
                     .Select(p => new PendingDto { Code = p.Code, Name = p.Name, ExpiresAt = p.ExpiresAt })
@@ -83,6 +87,7 @@ internal sealed class LocalSettings
                         Success = h.Success,
                         At = h.At,
                         Peer = h.Peer,
+                        Path = h.Path,
                     })
                     .ToList(),
             };
@@ -118,10 +123,25 @@ internal sealed class LocalSettings
         Save();
     }
 
+    public void ClearHistory()
+    {
+        History.Clear();
+        Save();
+    }
+
+    public bool MarkVersionSeen(string version)
+    {
+        if (string.Equals(LastSeenVersion, version, StringComparison.OrdinalIgnoreCase)) return false;
+        LastSeenVersion = version;
+        Save();
+        return true;
+    }
+
     private sealed class SettingsDto
     {
         public string? PublicHost { get; set; }
         public int SpeedLimitMb { get; set; }
+        public string? LastSeenVersion { get; set; }
         public List<PendingDto>? Pending { get; set; }
         public List<HistoryDto>? History { get; set; }
     }
@@ -141,5 +161,6 @@ internal sealed class LocalSettings
         public bool Success { get; set; }
         public DateTime At { get; set; }
         public string? Peer { get; set; }
+        public string? Path { get; set; }
     }
 }
