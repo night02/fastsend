@@ -22,7 +22,10 @@ internal static class DiagnosticsService
         sb.AppendLine($"endpoint público/ddns configurado: {(string.IsNullOrWhiteSpace(settings.PublicHost) ? "não" : "sim")}");
         sb.AppendLine($"quic: {(NetHelpers.IsQuicSupported ? "suportado" : "não suportado")} · tcp: disponível");
         sb.AppendLine($"nat: não disponível · perda de pacotes: não disponível · upload/download: não disponível");
-        sb.AppendLine($"relay: não configurado · workers ativos: não disponível");
+        var relay = settings.RelayEnabled
+            ? (string.IsNullOrWhiteSpace(settings.RelayUrl) ? "ativado sem URL" : "configurado")
+            : "desativado";
+        sb.AppendLine($"relay: {relay} · stun: {(string.IsNullOrWhiteSpace(settings.StunServer) ? "não configurado" : settings.StunServer.Trim())} · workers ativos: não disponível");
         sb.AppendLine($"contatos: {store.Contacts.Count} · convites ativos: {store.InviteTokens.Count}");
         sb.AppendLine($"pedidos pendentes: {settings.PendingRequests.Count} · histórico: {settings.History.Count}");
         sb.AppendLine($"rede: {net.Summary}");

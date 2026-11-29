@@ -1,0 +1,11 @@
+﻿{
+  "name": "fastsend-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Relay/rendezvous TCP server for FastSend - opaque byte pipe pairing",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  }
+}

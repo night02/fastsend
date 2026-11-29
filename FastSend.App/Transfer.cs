@@ -413,6 +413,10 @@ internal sealed class Sender : IDisposable
     private readonly FileProgressTracker _progress;
     private bool _running = true;
 
+    private readonly string? _relayUrl;
+    private readonly string? _relaySession;
+    private Task? _relayTask;
+
     private Sender(
         Archive archive,
         int port,
@@ -420,7 +424,9 @@ internal sealed class Sender : IDisposable
         int chunkMb,
         Action<TransferStatus> update,
         long bytesPerSecond,
-        TransferGate? gate)
+        TransferGate? gate,
+        string? relayUrl = null,
+        string? relaySession = null)
     {
         _root = root;
         _fid = Proto.FileId(root);
@@ -433,6 +439,8 @@ internal sealed class Sender : IDisposable
         _gate = gate;
         _progress = new FileProgressTracker(_archive.Files, _chunkSize, _archive.TotalSize);
         _tcpListener = new TcpListener(IPAddress.Any, port);
+        _relayUrl = string.IsNullOrWhiteSpace(relayUrl) ? null : relayUrl.Trim();
+        _relaySession = string.IsNullOrWhiteSpace(relaySession) ? null : relaySession.Trim();
     }
 
     public static Task<Sender> StartAsync(
@@ -442,8 +450,10 @@ internal sealed class Sender : IDisposable
         int chunkMb,
         Action<TransferStatus> update,
         long bytesPerSecond = 0,
-        TransferGate? gate = null) =>
-        StartAsync(Archive.FromSource(source), port, root, chunkMb, update, bytesPerSecond, gate);
+        TransferGate? gate = null,
+        string? relayUrl = null,
+        string? relaySession = null) =>
+        StartAsync(Archive.FromSource(source), port, root, chunkMb, update, bytesPerSecond, gate, relayUrl, relaySession);
 
     /// <summary>Hospeda um conjunto de arquivos/pastas já montado no Archive.</summary>
     public static async Task<Sender> StartAsync(
@@ -453,9 +463,11 @@ internal sealed class Sender : IDisposable
         int chunkMb,
         Action<TransferStatus> update,
         long bytesPerSecond = 0,
-        TransferGate? gate = null)
+        TransferGate? gate = null,
+        string? relayUrl = null,
+        string? relaySession = null)
     {
-        var sender = new Sender(archive, port, root, chunkMb, update, bytesPerSecond, gate);
+        var sender = new Sender(archive, port, root, chunkMb, update, bytesPerSecond, gate, relayUrl, relaySession);
         sender._tcpListener.Start();
         if (NetHelpers.IsQuicSupported)
         {
@@ -469,8 +481,10 @@ internal sealed class Sender : IDisposable
                 sender._quicListener = null;
             }
         }
-        sender.Publish("esperando receptor");
+        sender.Publish(string.IsNullOrWhiteSpace(relaySession) ? "esperando receptor" : "esperando receptor (direto/relay)");
         _ = Task.Run(sender.AcceptTcpLoopAsync);
+        if (!string.IsNullOrWhiteSpace(relayUrl) && !string.IsNullOrWhiteSpace(relaySession))
+            sender._relayTask = Task.Run(sender.AcceptRelayLoopAsync);
         await Task.CompletedTask;
         return sender;
     }
@@ -564,6 +578,30 @@ internal sealed class Sender : IDisposable
                     // Conexão QUIC recusada ou encerrada.
                 }
             });
+        }
+    }
+
+    private async Task AcceptRelayLoopAsync()
+    {
+        var token = _gate?.Token ?? CancellationToken.None;
+        while (_running && !string.IsNullOrWhiteSpace(_relayUrl) && !string.IsNullOrWhiteSpace(_relaySession))
+        {
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                var relayConn = await RelayClient.ConnectAndPairAsync(_relayUrl!, _relaySession!, "sender", token);
+                await HandleConnectionAsync(relayConn);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                if (!_running || token.IsCancellationRequested) break;
+                AppLog.Error(ex, "relay-sender");
+                try { await Task.Delay(2000, token); } catch { break; }
+            }
         }
     }
 
@@ -803,7 +841,9 @@ internal static class Receiver
         int workers,
         bool force,
         Action<TransferStatus> update,
-        TransferGate? gate = null)
+        TransferGate? gate = null,
+        string? relayUrl = null,
+        string? stunServer = null)
     {
         var started = DateTime.UtcNow;
         var token = gate?.Token ?? CancellationToken.None;
@@ -811,18 +851,20 @@ internal static class Receiver
         var transport = "—";
         var rttMs = -1.0;
 
-        var stunServer = "stun.l.google.com";
-        var relayUrl = (string?)null;
+        stunServer = string.IsNullOrWhiteSpace(stunServer) ? "stun.l.google.com:19302" : stunServer.Trim();
+        relayUrl = string.IsNullOrWhiteSpace(relayUrl) ? invite.RelayUrl : relayUrl.Trim();
+        var relaySession = invite.RelaySession;
         var preferredChunk = 32 * 1024 * 1024;
         try
         {
-            var probeResult = await ConnectionManager.ConnectAsync(invite.Endpoints, TimeSpan.FromSeconds(2.5), stunServer, relayUrl, token);
+            var probeResult = await ConnectionManager.ConnectAsync(invite.Endpoints, TimeSpan.FromSeconds(2.5), stunServer, relayUrl, relaySession, token);
             if (probeResult.Ok)
             {
                 var rtt = probeResult.Rtt ?? TimeSpan.FromMilliseconds(0);
                 preferredChunk = (int)(rtt.TotalMilliseconds) < 10000
                     ? 16 * 1024 * 1024
                     : (int)(rtt.TotalMilliseconds) < 50000 ? 32 * 1024 * 1024 : 64 * 1024 * 1024;
+                probeResult.Connection?.Dispose();
             }
         }
         catch
@@ -830,7 +872,7 @@ internal static class Receiver
             // Mantém padrão.
         }
 
-        var manifest = await FetchManifestAsync(invite, preferredChunk).WaitAsync(token);
+        var manifest = await FetchManifestAsync(invite, preferredChunk, stunServer, relayUrl, relaySession, token).WaitAsync(token);
         if (manifest.Ok == false) throw new IOException(manifest.Error ?? "Falha no manifesto.");
 
         var chunkSize = manifest.ChunkSize > 0 ? manifest.ChunkSize : 16 * 1024 * 1024;
@@ -906,7 +948,7 @@ internal static class Receiver
                 var inFlight = new List<long>();
                 try
                 {
-                    var connectResult = await ConnectionManager.ConnectAsync(invite.Endpoints, TimeSpan.FromSeconds(2.5), stunServer, relayUrl, token);
+                    var connectResult = await ConnectionManager.ConnectAsync(invite.Endpoints, TimeSpan.FromSeconds(2.5), stunServer, relayUrl, relaySession, token);
                     connection = connectResult.Ok ? connectResult.Connection : null;
                     if (connection is null) throw new IOException(connectResult.Error ?? "Sem caminho de conexão disponível.");
                     transport = connectResult.TransportKind;
@@ -1008,7 +1050,7 @@ internal static class Receiver
 
             Publish("verificando integridade");
             if (string.IsNullOrWhiteSpace(expectedHash))
-                expectedHash = await FetchHashAsync(invite, token);
+                expectedHash = await FetchHashAsync(invite, stunServer, relayUrl, relaySession, token);
             var hash = await archive.ComputeSha256Async();
             if (!string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Hash final divergente. Baixe novamente.");
@@ -1045,19 +1087,26 @@ internal static class Receiver
         }
     }
 
-    private static async Task<Msg> FetchManifestAsync(Invite invite, int preferredChunk)
+    private static async Task<TransportConnection> ConnectForControlAsync(Invite invite, string? stunServer, string? relayUrl, string? relaySession, CancellationToken token)
     {
-        using var connection = await NetHelpers.ConnectAnyTransportAsync(invite.Endpoints);
-        var stream = connection.Stream;
-        var reader = new SocketReader(stream);
-        var key = await Proto.HandshakeClientAsync(stream, invite.Key);
-        await Proto.SendJsonAsync(stream, key, new Msg { Op = "manifest", Pv = 2, PreferredChunk = preferredChunk });
-        return await Proto.RecvJsonAsync<Msg>(reader, key);
+        var result = await ConnectionManager.ConnectAsync(invite.Endpoints, TimeSpan.FromSeconds(5), stunServer, relayUrl, relaySession, token);
+        if (result.Ok && result.Connection is not null) return result.Connection;
+        throw new IOException(result.Error ?? "Sem caminho de conexão disponível.");
     }
 
-    private static async Task<string> FetchHashAsync(Invite invite, CancellationToken token)
+    private static async Task<Msg> FetchManifestAsync(Invite invite, int preferredChunk, string? stunServer, string? relayUrl, string? relaySession, CancellationToken token)
     {
-        using var connection = await NetHelpers.ConnectAnyTransportAsync(invite.Endpoints, token);
+        using var connection = await ConnectForControlAsync(invite, stunServer, relayUrl, relaySession, token);
+        var stream = connection.Stream;
+        var reader = new SocketReader(stream);
+        var key = await Proto.HandshakeClientAsync(stream, invite.Key).WaitAsync(token);
+        await Proto.SendJsonAsync(stream, key, new Msg { Op = "manifest", Pv = 2, PreferredChunk = preferredChunk }).WaitAsync(token);
+        return await Proto.RecvJsonAsync<Msg>(reader, key).WaitAsync(token);
+    }
+
+    private static async Task<string> FetchHashAsync(Invite invite, string? stunServer, string? relayUrl, string? relaySession, CancellationToken token)
+    {
+        using var connection = await ConnectForControlAsync(invite, stunServer, relayUrl, relaySession, token);
         var stream = connection.Stream;
         var reader = new SocketReader(stream);
         var key = await Proto.HandshakeClientAsync(stream, invite.Key).WaitAsync(token);

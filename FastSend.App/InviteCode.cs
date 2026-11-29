@@ -4,21 +4,36 @@ using System.Text;
 
 namespace FastSend.App;
 
-internal sealed record Invite(byte[] Key, int Port, List<(string Host, int Port)> Endpoints, int ChunkMb);
+internal sealed record Invite(
+    byte[] Key,
+    int Port,
+    List<(string Host, int Port)> Endpoints,
+    int ChunkMb,
+    string? RelayUrl = null,
+    string? RelaySession = null);
 
 internal static class InviteCode
 {
     private const string Alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-    public static string Build(byte[] key, int port, IEnumerable<(string Host, int Port)> endpoints, int chunkMb)
+    public static string Build(byte[] key, int port, IEnumerable<(string Host, int Port)> endpoints, int chunkMb,
+        string? relayUrl = null, string? relaySession = null)
     {
         if (key.Length != 16) throw new ArgumentException("A chave do convite precisa ter 16 bytes.", nameof(key));
         var eps = endpoints.Take(8).ToList();
         if (eps.Count == 0) throw new InvalidOperationException("Nenhum endereço para o convite.");
 
-        var body = new byte[22 + 4 * eps.Count];
+        var relayUrlBytes = string.IsNullOrWhiteSpace(relayUrl) ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(relayUrl.Trim());
+        var relaySessionBytes = string.IsNullOrWhiteSpace(relaySession) ? Array.Empty<byte>() : Encoding.ASCII.GetBytes(relaySession.Trim());
+        var hasRelay = relayUrlBytes.Length > 0 && relaySessionBytes.Length > 0;
+        if (hasRelay && (relayUrlBytes.Length > 255 || relaySessionBytes.Length > 255))
+            throw new InvalidOperationException("URL/sessão de relay muito longa para o convite.");
+
+        var version = (byte)(hasRelay ? 2 : 1);
+        var extra = hasRelay ? 2 + relayUrlBytes.Length + relaySessionBytes.Length : 0;
+        var body = new byte[22 + 4 * eps.Count + extra];
         var o = 0;
-        body[o++] = 1;
+        body[o++] = version;
         body[o++] = 1;
         key.CopyTo(body, o);
         o += 16;
@@ -33,7 +48,17 @@ internal static class InviteCode
             ip.CopyTo(body, o);
             o += 4;
         }
-        body[o] = (byte)Math.Clamp(chunkMb, 1, 255);
+        body[o++] = (byte)Math.Clamp(chunkMb, 1, 255);
+
+        if (hasRelay)
+        {
+            body[o++] = (byte)relayUrlBytes.Length;
+            relayUrlBytes.CopyTo(body, o);
+            o += relayUrlBytes.Length;
+            body[o++] = (byte)relaySessionBytes.Length;
+            relaySessionBytes.CopyTo(body, o);
+            o += relaySessionBytes.Length;
+        }
 
         var checksum = (byte)(body.Aggregate((byte)0, (a, b) => (byte)(a ^ b)) ^ 0xA5);
         var full = new byte[body.Length + 1];
@@ -50,7 +75,7 @@ internal static class InviteCode
         if (!str.StartsWith("FS-")) throw new FormatException("Código inválido. Esperado FS-XXXX-...");
 
         var buf = DecodeBase32(str[3..]);
-        if (buf.Length < 23 || buf.Length > 23 + 32) throw new FormatException("Código truncado.");
+        if (buf.Length < 23) throw new FormatException("Código truncado.");
 
         var body = buf[..^1];
         var checksum = buf[^1];
@@ -60,13 +85,14 @@ internal static class InviteCode
         var o = 0;
         var version = body[o++];
         var role = body[o++];
-        if (version != 1 || role != 1) throw new FormatException("Versão de código não suportada.");
+        if (role != 1 || (version != 1 && version != 2)) throw new FormatException("Versão de código não suportada.");
 
         var key = body.Skip(o).Take(16).ToArray();
         o += 16;
         var port = BinaryPrimitives.ReadUInt16BigEndian(body.AsSpan(o));
         o += 2;
         var count = body[o++];
+        if (body.Length < 22 + 4 * count) throw new FormatException("Código truncado.");
 
         var endpoints = new List<(string, int)>();
         for (var i = 0; i < count; i++)
@@ -74,9 +100,29 @@ internal static class InviteCode
             var host = $"{body[o++]}.{body[o++]}.{body[o++]}.{body[o++]}";
             endpoints.Add((host, port));
         }
-        var chunkMb = body[o] == 0 ? 16 : body[o];
+        var chunkMb = body[o++] == 0 ? 16 : body[o - 1];
 
-        return new Invite(key, port, endpoints, chunkMb);
+        string? relayUrl = null;
+        string? relaySession = null;
+        if (version >= 2 && o < body.Length)
+        {
+            var urlLen = body[o++];
+            if (o + urlLen > body.Length) throw new FormatException("Código truncado.");
+            relayUrl = Encoding.UTF8.GetString(body, o, urlLen);
+            o += urlLen;
+            if (o >= body.Length) throw new FormatException("Código truncado.");
+            var sesLen = body[o++];
+            if (o + sesLen > body.Length) throw new FormatException("Código truncado.");
+            relaySession = Encoding.ASCII.GetString(body, o, sesLen);
+            o += sesLen;
+            if (string.IsNullOrWhiteSpace(relayUrl) || string.IsNullOrWhiteSpace(relaySession))
+            {
+                relayUrl = null;
+                relaySession = null;
+            }
+        }
+
+        return new Invite(key, port, endpoints, chunkMb, relayUrl, relaySession);
     }
 
     private static string EncodeBase32(byte[] data)

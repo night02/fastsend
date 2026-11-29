@@ -104,7 +104,10 @@ internal sealed class MainForm : Form
     private readonly DarkCheckBox _settingStartWithWindows;
     private readonly DarkCheckBox _settingStartMinimized;
     private readonly DarkCheckBox _settingOverwrite;
+    private readonly DarkCheckBox _settingRelayEnabled;
     private readonly DarkInput _settingDownloadDir;
+    private readonly DarkInput _settingRelayUrl;
+    private readonly DarkInput _settingStunServer;
     private readonly Label _diagLabel;
 
     private readonly TextBox _recvCode;
@@ -443,9 +446,17 @@ internal sealed class MainForm : Form
         SLabel("REDE", 28, sy); sy += 24;
         _settingsCard.Controls.Add(MakeFieldLabel("DDNS / Host público", 28, sy, 300)); sy += 24;
         _settingsCard.Controls.Add(new Label { Text = "Usado no convite. Porta de transferência: configurada no envio (padrão 7777).", Font = Design.Ui(9f), ForeColor = Design.Faint, BackColor = Design.Panel, Location = new Point(340, sy + 10), Size = new Size(640, 20) });
-        // Reuse existing _publicHost input by also reflecting here? Keep single source: add mirror label only; actual input remains in send card but synced.
         var ddnsMirror = new Label { Name = "DdnsMirror", Text = string.IsNullOrWhiteSpace(_settings.PublicHost) ? "Não configurado (configure em Transferências > Enviar)" : _settings.PublicHost, Font = Design.Ui(10f), ForeColor = Design.Text, BackColor = Design.Panel2, Location = new Point(28, sy), Size = new Size(300, 36), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0) };
         _settingsCard.Controls.Add(ddnsMirror); sy += 52;
+        _settingRelayEnabled = new DarkCheckBox { Text = "Usar relay quando conexão direta falhar", Location = new Point(28, sy), Size = new Size(360, 30), Checked = _settings.RelayEnabled, BackColor = Design.Panel, ForeColor = Design.Text };
+        _settingsCard.Controls.Add(_settingRelayEnabled); sy += 34;
+        _settingsCard.Controls.Add(MakeFieldLabel("URL do relay (ws/wss)", 28, sy, 300));
+        _settingsCard.Controls.Add(MakeFieldLabel("Servidor STUN", 540, sy, 300)); sy += 24;
+        _settingRelayUrl = new DarkInput { Location = new Point(28, sy), Size = new Size(500, 40), Text = _settings.RelayUrl ?? "", Cue = "wss://seu-relay.exemplo/ws" };
+        _settingStunServer = new DarkInput { Location = new Point(540, sy), Size = new Size(472, 40), Text = _settings.StunServer ?? "stun.l.google.com:19302", Cue = "stun.l.google.com:19302" };
+        _settingsCard.Controls.AddRange(new Control[] { _settingRelayUrl, _settingStunServer });
+        sy += 52;
+        _settingsCard.Controls.Add(new Label { Text = "Relay é fallback opcional: ambos os lados precisam sair à internet. O conteúdo continua criptografado ponta-a-ponta pelo FastSend.", Font = Design.Ui(9f), ForeColor = Design.Faint, BackColor = Design.Panel, Location = new Point(28, sy), Size = new Size(980, 20) }); sy += 32;
         SLabel("TRANSFERÊNCIAS", 28, sy); sy += 24;
         _settingsCard.Controls.Add(MakeFieldLabel("Pasta padrão de download", 28, sy, 300));
         _settingsCard.Controls.Add(MakeFieldLabel("Sobrescrever por padrão", 700, sy, 220)); sy += 24;
@@ -456,11 +467,11 @@ internal sealed class MainForm : Form
         _settingsCard.Controls.AddRange(new Control[] { _settingDownloadDir, pickDefaultDest, _settingOverwrite }); sy += 56;
         _settingsCard.Controls.Add(new Label { Text = "Limite de velocidade global: use o campo MB/s em Transferências > Enviar (0 = sem limite). Buffer/chunk: configurado por transferência.", Font = Design.Ui(9f), ForeColor = Design.Faint, BackColor = Design.Panel, Location = new Point(28, sy), Size = new Size(980, 20) }); sy += 30;
         SLabel("SEGURANÇA / AVANÇADO", 28, sy); sy += 24;
-        _settingsCard.Controls.Add(new Label { Text = "Criptografia: AES-128-GCM (obrigatória). Verificação: SHA-256 (obrigatória). QUIC: automático com fallback TCP. Relay/STUN: configurável pelo motor quando aplicável; detalhes em Diagnóstico.\nTamanho do chunk, compressão, buffer e tema claro: Não disponível neste motor/UI atual.", Font = Design.Ui(9.5f), ForeColor = Design.Muted, BackColor = Design.Panel, Location = new Point(28, sy), Size = new Size(980, 56) }); sy += 64;
+        _settingsCard.Controls.Add(new Label { Text = "Criptografia: AES-128-GCM (obrigatória). Verificação: SHA-256 (obrigatória). QUIC: automático com fallback TCP. Relay/STUN: configuráveis em Rede.\nTamanho do chunk, compressão, buffer e tema claro: Não disponível neste motor/UI atual.", Font = Design.Ui(9.5f), ForeColor = Design.Muted, BackColor = Design.Panel, Location = new Point(28, sy), Size = new Size(980, 56) }); sy += 64;
         var saveSettings = MakeButton("Salvar configurações", 28, sy, 200, 40, true);
         saveSettings.Click += (_, _) => { SaveRemoteSettings(); SaveUiSettings(); AppDialog.Show("Configurações salvas neste PC.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Information, this); };
         var resetSettings = MakeButton("Restaurar padrões", 240, sy, 180, 40);
-        resetSettings.Click += (_, _) => { _settingAutoUpdate.Checked = true; _settingTray.Checked = true; _settingNotify.Checked = true; _settingStartWithWindows.Checked = false; _settingStartMinimized.Checked = true; _settingOverwrite.Checked = false; _settingDownloadDir.Text = ""; _speedLimit.Value = 0; SaveRemoteSettings(); SaveUiSettings(); };
+        resetSettings.Click += (_, _) => { _settingAutoUpdate.Checked = true; _settingTray.Checked = true; _settingNotify.Checked = true; _settingStartWithWindows.Checked = false; _settingStartMinimized.Checked = true; _settingOverwrite.Checked = false; _settingRelayEnabled.Checked = false; _settingRelayUrl.Text = ""; _settingStunServer.Text = "stun.l.google.com:19302"; _settingDownloadDir.Text = ""; _speedLimit.Value = 0; SaveRemoteSettings(); SaveUiSettings(); };
         _settingsCard.Controls.Add(saveSettings); _settingsCard.Controls.Add(resetSettings); sy += 56;
 
         SLabel("DIAGNÓSTICO DE REDE", 28, sy); sy += 24;
@@ -1502,6 +1513,9 @@ internal sealed class MainForm : Form
         _settings.StartWithWindows = _settingStartWithWindows.Checked;
         _settings.StartMinimized = _settingStartMinimized.Checked;
         _settings.DownloadDir = string.IsNullOrWhiteSpace(_settingDownloadDir.Text) ? null : _settingDownloadDir.Text.Trim();
+        _settings.RelayEnabled = _settingRelayEnabled.Checked;
+        _settings.RelayUrl = _settingRelayUrl.Text.Trim();
+        _settings.StunServer = string.IsNullOrWhiteSpace(_settingStunServer.Text) ? "stun.l.google.com:19302" : _settingStunServer.Text.Trim();
 
         try
         {
@@ -1525,13 +1539,16 @@ internal sealed class MainForm : Form
         var net = RemoteAccess.Inspect();
         var quic = NetHelpers.IsQuicSupported ? "Suportado pelo runtime" : "Não suportado (fallback TCP)";
         var tcp = "Disponível (porta 7777 transferência / 7778 controle)";
-        var relay = "Não configurado / Não disponível";
+        var relay = _settings.RelayEnabled
+            ? (string.IsNullOrWhiteSpace(_settings.RelayUrl) ? "Ativado, mas URL não configurada" : $"Configurado ({_settings.RelayUrl.Trim()})")
+            : "Desativado";
         var nat = "Não disponível (detecção NAT não exposta)";
         var loss = "Não disponível (não medido pelo motor)";
         var updown = "Não disponível (medição não implementada)";
         var rtt = _lastTransferRttMs > 0 ? _lastTransferRttMs.ToString("0") + " ms (última transferência)" : "Não medido";
         var workers = "Não disponível (não exposto pelo motor)";
         var tail = net.TailscaleDetected ? $"Detectado ({net.TailscaleIp})" : "Não detectado";
+        var stun = string.IsNullOrWhiteSpace(_settings.StunServer) ? "Não configurado" : _settings.StunServer.Trim();
         _diagLabel.Text =
             $"Status TCP: {tcp}\n" +
             $"Status QUIC: {quic}\n" +
@@ -1541,6 +1558,7 @@ internal sealed class MainForm : Form
             $"Velocidade upload/download: {updown}\n" +
             $"Status Tailscale: {tail}\n" +
             $"Status relay: {relay}\n" +
+            $"STUN: {stun}\n" +
             $"IP privado: {(net.HasPrivate ? "detectado" : "não detectado")} | IP público: {(net.HasPublic ? "detectado" : "não detectado")}\n" +
             $"Workers ativos: {workers}\n" +
             $"Resumo: {net.Summary}";
@@ -1737,11 +1755,15 @@ internal sealed class MainForm : Form
             var port = (int)_port.Value;
             var chunk = (int)_chunk.Value;
             var root = RandomNumberGenerator.GetBytes(16);
-            var inviteCode = InviteCode.Build(root, port, RemoteAccess.BuildEndpoints(port, _settings.PublicHost), chunk);
             var roomCode = RoomCode.New();
+            var relayEnabled = _settings.RelayEnabled && !string.IsNullOrWhiteSpace(_settings.RelayUrl);
+            var relaySession = relayEnabled ? roomCode + "-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant() : null;
+            var inviteCode = InviteCode.Build(root, port, RemoteAccess.BuildEndpoints(port, _settings.PublicHost), chunk,
+                relayEnabled ? _settings.RelayUrl : null, relaySession);
             var bytesPerSecond = _settings.SpeedLimitMb * 1024L * 1024L;
 
-            _sender = await Task.Run(() => Sender.StartAsync(archive, port, root, chunk, OnStatus, bytesPerSecond, _gate));
+            _sender = await Task.Run(() => Sender.StartAsync(archive, port, root, chunk, OnStatus, bytesPerSecond, _gate,
+                relayEnabled ? _settings.RelayUrl : null, relaySession));
             _rooms.Add(roomCode, inviteCode);
             _discovery.PublishRoom(roomCode, inviteCode);
             await _friends.SendInviteAsync(contact, roomCode);
@@ -2160,8 +2182,11 @@ internal sealed class MainForm : Form
             var port = (int)_port.Value;
             var chunk = (int)_chunk.Value;
             var root = RandomNumberGenerator.GetBytes(16);
-            var inviteCode = InviteCode.Build(root, port, RemoteAccess.BuildEndpoints(port, _settings.PublicHost), chunk);
             var roomCode = RoomCode.New();
+            var relayEnabled = _settings.RelayEnabled && !string.IsNullOrWhiteSpace(_settings.RelayUrl);
+            var relaySession = relayEnabled ? roomCode + "-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant() : null;
+            var inviteCode = InviteCode.Build(root, port, RemoteAccess.BuildEndpoints(port, _settings.PublicHost), chunk,
+                relayEnabled ? _settings.RelayUrl : null, relaySession);
             var bytesPerSecond = _settings.SpeedLimitMb * 1024L * 1024L;
 
             SetPaused(false);
@@ -2169,7 +2194,8 @@ internal sealed class MainForm : Form
             _sender?.Dispose();
             _pause.Enabled = true;
             _cancel.Enabled = true;
-            _sender = await Task.Run(() => Sender.StartAsync(archive, port, root, chunk, OnStatus, bytesPerSecond, _gate));
+            _sender = await Task.Run(() => Sender.StartAsync(archive, port, root, chunk, OnStatus, bytesPerSecond, _gate,
+                relayEnabled ? _settings.RelayUrl : null, relaySession));
 
             _rooms.Add(roomCode, inviteCode);
             _discovery.PublishRoom(roomCode, inviteCode);
@@ -2230,7 +2256,9 @@ internal sealed class MainForm : Form
         {
             var fullCode = await ResolveInviteAsync(code);
             var invite = InviteCode.Parse(fullCode);
-            await Task.Run(() => Receiver.RunAsync(invite, destination, (int)_workers.Value, _force.Checked, OnStatus, _gate));
+            await Task.Run(() => Receiver.RunAsync(invite, destination, (int)_workers.Value, _force.Checked, OnStatus, _gate,
+                _settings.RelayEnabled ? _settings.RelayUrl : null,
+                _settings.StunServer));
             AppDialog.Show("Download concluído e verificado!" + (requestedBy is null ? "" : " De " + requestedBy + "."), "FastSend");
         }
         catch (OperationCanceledException)

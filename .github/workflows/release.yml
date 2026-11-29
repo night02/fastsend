@@ -77,11 +77,11 @@ jobs:
             Não precisa de Node, npm nem .NET instalado. Use apenas arquivos seus ou licenciados.
 
             Novidades:
-            - **Redesign premium da UI WinForms:** novo shell escuro, Home, Transferências, Amigos, Histórico, Configurações e Sobre, com layout responsivo e navegação mais clara.
-            - **Transferências com dados reais:** progresso, velocidade, ETA, conexões, transporte e RTT vindos do motor; métricas não expostas aparecem como “Não disponível”.
-            - **Diagnóstico e configurações reais:** painel de diagnóstico exportável/sem segredos, DDNS, pasta padrão, sobrescrever, auto-update, bandeja e notificações.
-            - **Histórico mais útil:** busca/filtro, duração/velocidade média quando disponíveis e ações reais em falhas.
-            - **Compatibilidade preservada:** convites FS-/FSF-, salas, amigos, DPAPI, AES-GCM/HKDF, SHA-256, retomada/cancelamento, CLI e contratos existentes mantidos.
+            - **Relay MVP (fallback opcional):** novo servidor `fastsend/relay` para pareamento por sessão e pipe de bytes opacos; cliente FastSend tenta direto e pode cair para relay configurado.
+            - **Convite FS- v2 compatível:** suporta metadados opcionais de relay/sessão; mantém compatibilidade com convites v1.
+            - **Sender/Receiver com relay:** host pode aguardar conexão outbound via relay e receiver usa relay no controle/workers quando necessário.
+            - **Configurações/diagnóstico:** URL do relay, toggle e STUN expostos nas configurações/diagnóstico com estado real.
+            - **Compatibilidade preservada:** FS-/FSF-, salas, amigos, DPAPI, AES-GCM/HKDF, SHA-256, retomada/cancelamento e CLI mantidos.
 
             Validação local: build limpo, suíte Node/UI completa e benchmark de 1 GiB em ~8,3 s (~123 MB/s) com hash conferido.
 

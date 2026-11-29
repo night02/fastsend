@@ -35,6 +35,9 @@ internal sealed class LocalSettings
     public bool OverwriteDefault { get; set; }
     public bool StartWithWindows { get; set; }
     public bool StartMinimized { get; set; } = true;
+    public bool RelayEnabled { get; set; }
+    public string RelayUrl { get; set; } = "";
+    public string StunServer { get; set; } = "stun.l.google.com:19302";
     public List<PendingFriendRequest> PendingRequests { get; set; } = new();
     public List<TransferHistoryItem> History { get; set; } = new();
 
@@ -63,6 +66,9 @@ internal sealed class LocalSettings
             settings.OverwriteDefault = dto.OverwriteDefault;
             settings.StartWithWindows = dto.StartWithWindows;
             settings.StartMinimized = dto.StartMinimized ?? true;
+            settings.RelayEnabled = dto.RelayEnabled;
+            settings.RelayUrl = dto.RelayUrl ?? "";
+            settings.StunServer = string.IsNullOrWhiteSpace(dto.StunServer) ? "stun.l.google.com:19302" : dto.StunServer.Trim();
             settings.PendingRequests = (dto.Pending ?? new List<PendingDto>())
                 .Where(p => !string.IsNullOrWhiteSpace(p.Code) && p.ExpiresAt > DateTime.UtcNow)
                 .Select(p => new PendingFriendRequest(p.Code!, p.Name ?? "Amigo", p.ExpiresAt))
@@ -98,6 +104,9 @@ internal sealed class LocalSettings
                 OverwriteDefault = OverwriteDefault,
                 StartWithWindows = StartWithWindows,
                 StartMinimized = StartMinimized,
+                RelayEnabled = RelayEnabled,
+                RelayUrl = RelayUrl,
+                StunServer = StunServer,
                 Pending = PendingRequests
                     .Where(p => p.ExpiresAt > DateTime.UtcNow)
                     .Select(p => new PendingDto { Code = p.Code, Name = p.Name, ExpiresAt = p.ExpiresAt })
@@ -179,6 +188,9 @@ internal sealed class LocalSettings
         public bool OverwriteDefault { get; set; }
         public bool StartWithWindows { get; set; }
         public bool? StartMinimized { get; set; }
+        public bool RelayEnabled { get; set; }
+        public string? RelayUrl { get; set; }
+        public string? StunServer { get; set; }
         public List<PendingDto>? Pending { get; set; }
         public List<HistoryDto>? History { get; set; }
     }
