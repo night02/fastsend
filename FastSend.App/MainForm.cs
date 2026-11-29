@@ -417,21 +417,22 @@ internal sealed class MainForm : Form
         content.Controls.Add(_codeCard);
 
         // Recebimento
-        _recvCard = MakeCard(28, 140, 1000, 370);
-        _recvCard.Controls.Add(MakeCardHead("02", "Entrar na sala", "Arraste a pasta de destino ou cole a sala de 6 caracteres (FS-...).", "DOWNLOAD", 1000));
-        _recvCode = MakeInput(24, 76, 760, Design.FieldHeight);
+        _recvCard = MakeCard(28, 140, 1000, 388);
+        _recvCard.Controls.Add(MakeCardHead("02", "Entrar na sala", "Cole o código recebido e arraste a pasta de destino ou escolha abaixo.", "DOWNLOAD", 1000));
+        _recvCard.Controls.Add(MakeFieldLabel("CÓDIGO RECEBIDO · 6 CARACTERES (OU FS-...)", 24, 64, 760));
+        _recvCode = MakeInput(24, 88, 760, Design.FieldHeight);
         _recvCode.Font = Design.Mono(Design.FieldFontSize);
         _recvCode.TextAlign = HorizontalAlignment.Center;
         _recvCard.Controls.Add(_recvCode);
-        var paste = MakeButton("Colar", 796, 76, 180, Design.FieldHeight);
+        var paste = MakeButton("Colar", 796, 88, 180, Design.FieldHeight);
         paste.Click += Paste_Click;
         _recvCard.Controls.Add(paste);
 
-        _recvCard.Controls.Add(MakeFieldLabel("Salvar em", 24, 130, 620));
-        _dest = MakeDropInput(24, 154, 620, Design.FieldHeight, "Arraste a pasta de destino aqui");
+        _recvCard.Controls.Add(MakeFieldLabel("Salvar em", 24, 142, 620));
+        _dest = MakeDropInput(24, 166, 620, Design.FieldHeight, "Arraste a pasta de destino aqui");
         _dest.PathsDropped += (_, paths) => ApplyDroppedDestination(paths);
         _recvCard.Controls.Add(_dest);
-        var pickDest = MakeButton("Escolher pasta", 656, 154, 140, Design.FieldHeight);
+        var pickDest = MakeButton("Escolher pasta", 656, 166, 140, Design.FieldHeight);
         pickDest.Click += PickDest_Click;
         _recvCard.Controls.Add(pickDest);
         _force = new DarkCheckBox
@@ -440,19 +441,19 @@ internal sealed class MainForm : Form
             ForeColor = Design.Muted,
             BackColor = Design.Panel,
             Font = Design.Ui(10),
-            Location = new Point(812, 158),
+            Location = new Point(812, 170),
             Size = new Size(164, 36),
         };
         _recvCard.Controls.Add(_force);
 
-        _recvCard.Controls.Add(MakeFieldLabel("Conexões", 24, 214, 110));
-        _workers = MakeNumber(24, 238, 110, Design.FieldHeight, 12, 1, 32);
+        _recvCard.Controls.Add(MakeFieldLabel("Conexões", 24, 226, 110));
+        _workers = MakeNumber(24, 250, 110, Design.FieldHeight, 12, 1, 32);
         _recvCard.Controls.Add(_workers);
-        _recvCard.Controls.Add(MakeFieldLabel("Perfil", 150, 214, 280));
-        _recvProfile = MakeCombo(150, 238, 280, Design.FieldHeight);
+        _recvCard.Controls.Add(MakeFieldLabel("Perfil", 150, 226, 280));
+        _recvProfile = MakeCombo(150, 250, 280, Design.FieldHeight);
         _recvProfile.Items.AddRange(new object[] { "LAN / Gigabit", "500 Mbps (recomendado)", "Internet instável" });
         _recvCard.Controls.Add(_recvProfile);
-        _download = MakeButton("Baixar agora", 570, 232, 406, 58, true);
+        _download = MakeButton("Baixar agora", 570, 244, 406, 58, true);
         _download.Click += Download_Click;
         _recvCard.Controls.Add(_download);
         _recvCard.Controls.Add(new Label
@@ -461,7 +462,7 @@ internal sealed class MainForm : Form
             Font = Design.Ui(9),
             ForeColor = Design.Faint,
             BackColor = Design.Panel,
-            Location = new Point(24, 312),
+            Location = new Point(24, 324),
             Size = new Size(952, 22),
         });
         content.Controls.Add(_recvCard);
@@ -870,7 +871,7 @@ internal sealed class MainForm : Form
         _updateCard.Visible = index == 4;
         _historyCard.Visible = index == 4;
         _progressCard.Visible = index is 0 or 1;
-        _progressCard.Location = new Point(28, index == 0 ? 604 : 526);
+        _progressCard.Location = new Point(28, index == 0 ? 604 : 544);
     }
 
     private void ApplyProfile(int index)

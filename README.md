@@ -12,7 +12,7 @@ O app Windows é self-contained: não precisa de Node, npm nem .NET instalado.
 D:\sistema\Users\night\Documents\Projeto Padrão\fastsend\FastSend.exe
 ```
 
-A interface é escura, com barra superior própria, navegação lateral, cards com acento verde-sinal e diálogos no mesmo tema. Cada seção tem cartões com título, meta e espaçamento consistentes; o progresso fica junto de Enviar/Receber e o histórico em Atualizações. Arraste arquivos ou pastas do Windows Explorer direto para os campos de origem e destino (os botões de seleção continuam disponíveis). A janela pode ser redimensionada (mínimo `1024x680`), usa DPI Por Monitor e minimization vai para a bandeja; **Sair** está no menu da bandeja.
+A interface é escura, com barra superior própria, navegação lateral, cards com acento verde-sinal e diálogos no mesmo tema. Cada seção tem cartões com título, meta e espaçamento consistentes; o progresso fica junto de Enviar/Receber e o histórico em Atualizações. Arraste arquivos ou pastas do Windows Explorer direto para os campos de origem e destino (os botões de seleção continuam disponíveis). Em **Receber**, o código fica no campo **CÓDIGO RECEBIDO · 6 CARACTERES (OU FS-...)**, no topo do card. A janela pode ser redimensionada (mínimo `1024x680`), usa DPI Por Monitor e minimization vai para a bandeja; **Sair** está no menu da bandeja.
 
 ### O que o app faz
 
@@ -42,10 +42,10 @@ O app não envia nada para servidores: a resolução de DDNS é apenas local, pa
 
 Repositório: **https://github.com/night02/fastsend**
 
-- Push de tag `v*` (ex.: `v0.3.7`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
+- Push de tag `v*` (ex.: `v0.3.8`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
 - Ao abrir, o app consulta `https://api.github.com/repos/night02/fastsend/releases/latest`. Só instala se houver versão maior **e** o SHA-256 publicado conferir com o download.
 - Um atualizador destacado espera o app fechar, substitui o executável e relança. Se houver transferência ativa, a instalação espera terminar.
-- **Quem está na v0.3.0 ou v0.3.1 deve atualizar manualmente uma vez**: essas versões tinham um bug ao verificar o download com SHA-256. Baixe a v0.3.7 na Release e substitua o `FastSend.exe`. A correção do auto-install começou na v0.3.2 e continua na v0.3.7.
+- **Quem está na v0.3.0 ou v0.3.1 deve atualizar manualmente uma vez**: essas versões tinham um bug ao verificar o download com SHA-256. Baixe a v0.3.8 na Release e substitua o `FastSend.exe`. A correção do auto-install começou na v0.3.2 e continua na v0.3.8.
 - O `.exe` não fica versionado (build atual ~52 MB); é distribuído pela Release.
 - Release: **https://github.com/night02/fastsend/releases/latest**
 
@@ -68,6 +68,7 @@ Release v0.3.4          → workflow OK, checksum publicado, rótulos e valores 
 Release v0.3.5          → workflow OK, checksum publicado, nick na LAN, sala curta na LAN e auto-install v0.3.4 -> v0.3.5 validados
 Release v0.3.6          → workflow OK, checksum publicado, layout organizado por seção, histórico separado e auto-install v0.3.5 -> v0.3.6 validados
 Release v0.3.7          → workflow OK, checksum publicado, arrastar e soltar na origem/destino e auto-install v0.3.6 -> v0.3.7 validados
+Release v0.3.8          → workflow OK, checksum publicado, rótulo do código na tela de Receber e auto-install v0.3.7 -> v0.3.8 validados
 ```
 
 ## Amigos, QR e autorização de conexão
@@ -149,7 +150,7 @@ O `--selftest` grava `selftest.txt`; o `--friend-selftest` grava `friend-selftes
 Para gerar o executável:
 
 ```bat
-dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.3.7 -o dist
+dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.3.8 -o dist
 ```
 
 ## Estrutura
