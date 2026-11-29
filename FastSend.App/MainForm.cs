@@ -1403,7 +1403,10 @@ internal sealed class MainForm : Form
     {
         Ui(() =>
         {
-            _file.Text = status.FileName;
+            _file.Text = status.CurrentFileCount > 1 && status.CurrentFileIndex >= 0
+                ? $"{status.CurrentFileName}  ·  arquivo {status.CurrentFileIndex + 1}/{status.CurrentFileCount}  " +
+                  $"({FormatBytes(status.CurrentFileDone)} / {FormatBytes(status.CurrentFileTotal)})"
+                : status.CurrentFileName;
             var ratio = status.Total > 0 ? Math.Clamp((double)status.Done / status.Total, 0, 1) : 0;
             _progressFill.Width = (int)(_progressTrack.Width * ratio);
             _percent.Text = (ratio * 100).ToString("0.0") + "%";

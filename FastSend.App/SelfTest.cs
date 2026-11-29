@@ -29,8 +29,17 @@ internal static class SelfTest
             if (!parsed.Key.SequenceEqual(rootKey)) throw new Exception("chave do código divergente");
             if (parsed.Port != port) throw new Exception("porta do código divergente");
 
-            using var sender = await Sender.StartAsync(src, port, rootKey, 1, _ => { });
-            await Receiver.RunAsync(parsed, dst, 3, true, _ => { });
+            TransferStatus? lastSend = null;
+            TransferStatus? lastRecv = null;
+            using var sender = await Sender.StartAsync(src, port, rootKey, 1, s => lastSend = s);
+            await Receiver.RunAsync(parsed, dst, 3, true, s => lastRecv = s);
+
+            if (lastSend is null || lastSend.CurrentFileCount != 3)
+                throw new Exception("progresso por arquivo no envio não foi calculado");
+            if (lastRecv is null || lastRecv.CurrentFileCount != 3 ||
+                lastRecv.CurrentFileTotal <= 0 || lastRecv.CurrentFileDone != lastRecv.CurrentFileTotal)
+                throw new Exception("progresso por arquivo no recebimento divergente");
+            lines.Add("OK: progresso por arquivo calculado no envio e no recebimento.");
 
             var sourceFiles = Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories)
                 .Select(f => Path.GetRelativePath(src, f).Replace('\\', '/'))

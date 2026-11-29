@@ -20,7 +20,7 @@ A interface é escura, com barra superior própria, navegação lateral, cards c
 - **Receber**: cole o `FS-...`, escolha o destino → *Baixar agora*.
 - **Amigos**: convite `FSF-...` com QR, aceite/recusa antes de qualquer conexão, pedido de conexão com escolha de destino e autorização de 15 minutos.
 - **Perfil local**: nickname, avatar e ID salvos apenas neste PC em `%AppData%\FastSend`.
-- **Progresso**: barra com gradiente, velocidade, ETA, conexões, **pausar/retomar** e limite de velocidade em MB/s.
+- **Progresso**: barra com gradiente, velocidade, ETA, conexões, **arquivo atual com bytes concluídos**, **pausar/retomar** e limite de velocidade em MB/s.
 - **Histórico**: últimas transferências concluídas na tela de Atualizações.
 - **Rede**: detecta Tailscale, mostra status, aceita IP/DDNS público e tem botão **Testar conexão**.
 - **Segurança local**: segredos, tokens e convites são gravados com DPAPI do usuário atual; versões antigas em texto puro são migradas ao abrir.
@@ -42,7 +42,7 @@ O app não envia nada para servidores: a resolução de DDNS é apenas local, pa
 
 Repositório: **https://github.com/night02/fastsend**
 
-- Push de tag `v*` (ex.: `v0.3.0`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
+- Push de tag `v*` (ex.: `v0.3.1`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
 - Ao abrir, o app consulta `https://api.github.com/repos/night02/fastsend/releases/latest`. Só instala se houver versão maior **e** o SHA-256 publicado conferir com o download.
 - Um atualizador destacado espera o app fechar, substitui o executável e relança. Se houver transferência ativa, a instalação espera terminar.
 - O `.exe` não fica versionado (build atual ~52 MB); é distribuído pela Release.
@@ -52,14 +52,14 @@ Repositório: **https://github.com/night02/fastsend**
 
 ```text
 dotnet build            → 0 avisos / 0 erros
---selftest              → transferência byte a byte + migração DPAPI + endpoints remotos
+--selftest              → transferência byte a byte + progresso por arquivo + migração DPAPI + endpoints remotos
 --friend-selftest       → amizade, autorização e convite de arquivo
 test/check-code.mjs     → FS-... lido do C# e reconstruído idêntico
 test/local-test.mjs     → envio/recebimento real Node <-> C#
 test/cli-test.mjs       → CLI send/join
 test/cli-parity-test.mjs→ perfil, FSF-, handshake FCTRL e amigos CLI <-> desktop
 UI smoke                → 5 seções, diálogos, pausa, teste de rede, pixel audit e resize
-Release v0.3.0          → workflow OK, checksum publicado, auto-install v0.2.2 -> v0.3.0 validado
+Release v0.3.1          → workflow OK, checksum publicado, auto-install v0.3.0 -> v0.3.1 validado
 ```
 
 ## Amigos, QR e autorização de conexão
@@ -134,7 +134,7 @@ O `--selftest` grava `selftest.txt`; o `--friend-selftest` grava `friend-selftes
 Para gerar o executável:
 
 ```bat
-dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.3.0 -o dist
+dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.3.1 -o dist
 ```
 
 ## Estrutura

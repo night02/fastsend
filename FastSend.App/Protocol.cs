@@ -180,6 +180,11 @@ internal sealed class TransferStatus
     public int Connections { get; set; }
     public long ChunksDone { get; set; }
     public long ChunksTotal { get; set; }
+    public string CurrentFileName { get; set; } = "—";
+    public long CurrentFileDone { get; set; }
+    public long CurrentFileTotal { get; set; }
+    public int CurrentFileIndex { get; set; } = -1;
+    public int CurrentFileCount { get; set; }
     public string? Code { get; set; }
     public DateTime StartedAt { get; set; } = DateTime.UtcNow;
     public string? Error { get; set; }

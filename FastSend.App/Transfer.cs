@@ -141,7 +141,7 @@ internal sealed class Sender : IDisposable
     private readonly SemaphoreSlim _manifestLock = new(1, 1);
     private Msg? _manifest;
     private int _connections;
-    private long _served;
+    private readonly FileProgressTracker _progress;
     private bool _running = true;
 
     private Sender(
@@ -161,6 +161,7 @@ internal sealed class Sender : IDisposable
         _update = update;
         _limiter = new RateLimiter(bytesPerSecond);
         _gate = gate;
+        _progress = new FileProgressTracker(_archive.Files, _chunkSize, _archive.TotalSize);
         _listener = new TcpListener(IPAddress.Any, port);
     }
 
@@ -244,7 +245,7 @@ internal sealed class Sender : IDisposable
                         Proto.MakeChunk(i, buffer, read),
                         Proto.ChunkAad(_fid, i));
 
-                    Interlocked.Add(ref _served, read);
+                    _progress.Mark(i, read);
                     Publish("enviando");
                 }
                 else if (msg.Op == "close")
@@ -291,17 +292,22 @@ internal sealed class Sender : IDisposable
         }
     }
 
-    private void Publish(string text) => _update(new TransferStatus
+    private void Publish(string text)
     {
-        Mode = "send",
-        FileName = _archive.DisplayName,
-        Text = text,
-        Total = _archive.TotalSize,
-        Done = Interlocked.Read(ref _served),
-        Connections = Volatile.Read(ref _connections),
-        ChunksTotal = _chunks,
-        StartedAt = _started,
-    });
+        var status = new TransferStatus
+        {
+            Mode = "send",
+            FileName = _archive.DisplayName,
+            Text = text,
+            Total = _archive.TotalSize,
+            Done = _progress.UniqueBytes,
+            Connections = Volatile.Read(ref _connections),
+            ChunksTotal = _chunks,
+            StartedAt = _started,
+        };
+        _progress.ApplyTo(status, _archive.DisplayName);
+        _update(status);
+    }
 
     public void Dispose()
     {
@@ -424,23 +430,34 @@ internal static class Receiver
         }
 
         var scheduler = new Scheduler(chunks, saved);
+        var progress = new FileProgressTracker(archive.Files, chunkSize, total);
+        foreach (var i in saved)
+        {
+            var offset = i * chunkSize;
+            progress.Mark(i, (int)Math.Min(chunkSize, Math.Max(0, total - offset)));
+        }
         var downloaded = 0L;
         var connections = 0;
         var failures = 0;
         var stateLock = new object();
 
-        void Publish(string text) => update(new TransferStatus
+        void Publish(string text)
         {
-            Mode = "recv",
-            FileName = manifest.Name ?? manifest.Files?.FirstOrDefault()?.P ?? "arquivo",
-            Text = text,
-            Total = total,
-            Done = Interlocked.Read(ref downloaded),
-            Connections = Volatile.Read(ref connections),
-            ChunksDone = scheduler.Snapshot().Count,
-            ChunksTotal = chunks,
-            StartedAt = started,
-        });
+            var status = new TransferStatus
+            {
+                Mode = "recv",
+                FileName = manifest.Name ?? manifest.Files?.FirstOrDefault()?.P ?? "arquivo",
+                Text = text,
+                Total = total,
+                Done = Interlocked.Read(ref downloaded),
+                Connections = Volatile.Read(ref connections),
+                ChunksDone = scheduler.Snapshot().Count,
+                ChunksTotal = chunks,
+                StartedAt = started,
+            };
+            progress.ApplyTo(status, status.FileName);
+            update(status);
+        }
 
         void Save() => SaveState(statePath, fid, manifest, scheduler.Snapshot());
 
@@ -480,6 +497,7 @@ internal static class Receiver
 
                         await writer.WriteAtAsync(i * chunkSize, data, data.Length);
                         scheduler.Done(i);
+                        progress.Mark(i, data.Length);
 
                         Interlocked.Add(ref downloaded, data.Length);
                         Publish("baixando");
@@ -524,7 +542,7 @@ internal static class Receiver
         }
         catch (Exception ex)
         {
-            update(new TransferStatus
+            var status = new TransferStatus
             {
                 Mode = "recv",
                 FileName = manifest.Name ?? "arquivo",
@@ -536,7 +554,9 @@ internal static class Receiver
                 ChunksTotal = chunks,
                 StartedAt = started,
                 Error = ex.Message,
-            });
+            };
+            progress.ApplyTo(status, status.FileName);
+            update(status);
             throw;
         }
     }
