@@ -31,7 +31,7 @@ internal static class Proto
         return b;
     }
 
-    public static async Task<byte[]> HandshakeClientAsync(NetworkStream stream, byte[] root)
+    public static async Task<byte[]> HandshakeClientAsync(Stream stream, byte[] root)
     {
         var salt = RandomNumberGenerator.GetBytes(16);
         var hello = new byte[24];
@@ -152,6 +152,8 @@ internal sealed class SocketReader
 internal sealed class Msg
 {
     [JsonPropertyName("op")] public string? Op { get; set; }
+    [JsonPropertyName("pv")] public int Pv { get; set; }
+    [JsonPropertyName("preferredChunk")] public int PreferredChunk { get; set; }
     [JsonPropertyName("ok")] public bool? Ok { get; set; }
     [JsonPropertyName("error")] public string? Error { get; set; }
     [JsonPropertyName("name")] public string? Name { get; set; }
@@ -188,4 +190,6 @@ internal sealed class TransferStatus
     public string? Code { get; set; }
     public DateTime StartedAt { get; set; } = DateTime.UtcNow;
     public string? Error { get; set; }
+    public string Transport { get; set; } = "—";
+    public double RttMs { get; set; } = -1;
 }

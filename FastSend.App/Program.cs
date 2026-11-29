@@ -9,7 +9,7 @@ internal static class Program
     {
         if (args.Any(a => string.Equals(a, "--selftest", StringComparison.OrdinalIgnoreCase)))
         {
-            SelfTest.RunAsync().GetAwaiter().GetResult();
+            Environment.ExitCode = SelfTest.RunAsync().GetAwaiter().GetResult() ? 0 : 1;
             return;
         }
 

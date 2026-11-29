@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -5,8 +8,9 @@ namespace FastSend.App;
 
 internal static class SelfTest
 {
-    public static async Task RunAsync()
+    public static async Task<bool> RunAsync()
     {
+        var failed = false;
         var log = Path.Combine(AppContext.BaseDirectory, "selftest.txt");
         var lines = new List<string>();
         var temp = Path.Combine(Path.GetTempPath(), "fastsend-selftest-" + Guid.NewGuid().ToString("N"));
@@ -79,6 +83,35 @@ internal static class SelfTest
                 lastRecv.CurrentFileTotal <= 0 || lastRecv.CurrentFileDone != lastRecv.CurrentFileTotal)
                 throw new Exception("progresso por arquivo no recebimento divergente");
             lines.Add("OK: progresso por arquivo calculado no envio e no recebimento.");
+            if (string.IsNullOrWhiteSpace(lastSend.Transport) || lastSend.Transport == "—")
+                throw new Exception("transporte não informado no status de envio");
+            if (lastRecv.Transport is null || lastRecv.Transport == "—" || lastRecv.RttMs < 0)
+                throw new Exception("transporte/latência não informados no status de recebimento");
+            lines.Add($"OK: status técnico preenchido (envio {lastSend.Transport}, recebimento {lastRecv.Transport}, {lastRecv.RttMs:0.#}ms).");
+
+            var resumeDest = Path.Combine(temp, "retomada-destino", "retomada");
+            Directory.CreateDirectory(Path.GetDirectoryName(resumeDest)!);
+            TransferStatus? lastRecvResumeStart = null;
+            TransferStatus? lastRecvResume = null;
+            var resumeGate = new TransferGate();
+            var recvTask1 = Receiver.RunAsync(parsed, resumeDest, 2, true, s => lastRecvResumeStart = s, resumeGate);
+            var startDeadline = DateTime.UtcNow.AddSeconds(20);
+            while (lastRecvResumeStart is null || lastRecvResumeStart.CurrentFileDone <= 0)
+            {
+                if (DateTime.UtcNow > startDeadline) throw new Exception("retomada: recebimento não iniciou");
+                await Task.Delay(50);
+            }
+            resumeGate.Cancel();
+            try { await recvTask1.WaitAsync(TimeSpan.FromSeconds(20)); }
+            catch (OperationCanceledException) { }
+            lines.Add("OK: retomada simulada após cancelamento cooperativo.");
+
+            var recvTask2 = Receiver.RunAsync(parsed, resumeDest, 2, true, s => lastRecvResume = s, new TransferGate());
+            await recvTask2.WaitAsync(TimeSpan.FromSeconds(60));
+            if (lastRecvResume is null || lastRecvResume.Text != "concluído")
+                throw new Exception("retomada não concluiu.");
+            if (!Directory.Exists(resumeDest)) throw new Exception("retomada não produziu diretório.");
+            lines.Add("OK: retomada concluída após interrupção.");
 
             var sourceFiles = Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories)
                 .Select(f => Path.GetRelativePath(src, f).Replace('\\', '/'))
@@ -154,9 +187,38 @@ internal static class SelfTest
             if (routed[0].Host != "100.64.0.2" || routed[1].Host != "100.64.9.9")
                 throw new Exception("ordenação dos endpoints remotos divergente");
             lines.Add("OK: endpoints Tailscale/DDNS priorizados no convite.");
+
+            // STUN sintético: resposta Binding com XOR-MAPPED-ADDRESS conhecido.
+            using var stunServer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+            var stunPort = ((IPEndPoint)stunServer.Client.LocalEndPoint!).Port;
+            var stunReply = Task.Run(async () =>
+            {
+                var request = await stunServer.ReceiveAsync();
+                var response = new byte[32];
+                response[0] = 0x01;
+                response[1] = 0x01; // Binding success
+                BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(2, 2), 12);
+                BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(4, 4), 0x2112A442);
+                request.Buffer.AsSpan(8, 12).CopyTo(response.AsSpan(8, 12));
+                BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(20, 2), 0x0020); // XOR-MAPPED-ADDRESS
+                BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(22, 2), 8);
+                response[24] = 0x00;
+                response[25] = 0x01; // IPv4
+                BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(26, 2), (ushort)(43210 ^ 0x2112));
+                ReadOnlySpan<byte> cookie = stackalloc byte[] { 0x21, 0x12, 0xA4, 0x42 };
+                var ip = IPAddress.Parse("203.0.113.7").GetAddressBytes();
+                for (var i = 0; i < 4; i++) response[28 + i] = (byte)(ip[i] ^ cookie[i]);
+                await stunServer.SendAsync(response, request.RemoteEndPoint);
+            });
+            var mapped = await NetHelpers.DiscoverStunAsync($"127.0.0.1:{stunPort}", TimeSpan.FromSeconds(5), CancellationToken.None);
+            await stunReply;
+            if (mapped.Count != 1 || mapped[0].Host != "203.0.113.7" || mapped[0].Port != 43210)
+                throw new Exception("XOR-MAPPED-ADDRESS do STUN decodificado incorretamente");
+            lines.Add("OK: STUN Binding/XOR-MAPPED-ADDRESS decodificado.");
         }
         catch (Exception ex)
         {
+            failed = true;
             lines.Add("FALHOU: " + ex.Message);
         }
         finally
@@ -164,5 +226,6 @@ internal static class SelfTest
             File.WriteAllLines(log, lines);
             try { Directory.Delete(temp, true); } catch { }
         }
+        return !failed;
     }
 }

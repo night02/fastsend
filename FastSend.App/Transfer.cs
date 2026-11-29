@@ -1,10 +1,46 @@
+using System.Buffers;
 using System.Buffers.Binary;
+using System.Net.Quic;
+using System.Net.Security;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
 
 namespace FastSend.App;
+
+/// <summary>Abstração mínima de conexão para permitir TCP e QUIC.</summary>
+internal sealed class TransportConnection : IDisposable
+{
+    public Stream Stream { get; }
+    public string Kind { get; }
+    private readonly object? _owner;
+
+    public TransportConnection(Stream stream, object? owner, string kind)
+    {
+        Stream = stream;
+        _owner = owner;
+        Kind = kind;
+    }
+
+    public TransportConnection(Stream stream, object? owner = null) : this(stream, owner, "local")
+    {
+    }
+
+    public void Dispose()
+    {
+        try { Stream.Dispose(); } catch { }
+        try
+        {
+            if (_owner is IDisposable disposable) disposable.Dispose();
+            else if (_owner is IAsyncDisposable asyncDisposable) asyncDisposable.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+        catch { }
+    }
+}
 
 internal static class NetHelpers
 {
@@ -26,16 +62,109 @@ internal static class NetHelpers
         return list.Distinct().Take(8).ToList();
     }
 
-    public static async Task<TcpClient> ConnectAnyAsync(IEnumerable<(string Host, int Port)> endpoints)
+    public static bool IsQuicSupported => QuicListener.IsSupported;
+
+    public static async Task<TransportConnection> ConnectTcpAsync(string host, int port, CancellationToken ct)
+    {
+        var client = new TcpClient();
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(2.5));
+            await client.ConnectAsync(host, port, cts.Token);
+            client.NoDelay = true;
+            client.SendBufferSize = 4 * 1024 * 1024;
+            client.ReceiveBufferSize = 4 * 1024 * 1024;
+            return new TransportConnection(client.GetStream(), client, "tcp");
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+    }
+
+    public static async Task<TransportConnection> ConnectAnyTcpAsync(
+        IEnumerable<(string Host, int Port)> endpoints,
+        CancellationToken ct)
     {
         Exception? last = null;
         foreach (var ep in endpoints)
         {
-            var client = new TcpClient();
             try
             {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2.5));
+                return await ConnectTcpAsync(ep.Host, ep.Port, ct);
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+            }
+        }
+        throw last ?? new IOException("Nenhum endereço do convite respondeu.");
+    }
+
+    private static async Task<IPAddress> ResolveHostAsync(string host, CancellationToken ct)
+    {
+        if (IPAddress.TryParse(host, out var ip)) return ip;
+        var addresses = await Dns.GetHostAddressesAsync(host, ct);
+        var ipv4 = addresses.FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
+        return ipv4 ?? throw new IOException("Não foi possível resolver o host.");
+    }
+
+    public static async Task<TransportConnection> ConnectQuicAsync(string host, int port, CancellationToken ct)
+    {
+        if (!IsQuicSupported) throw new NotSupportedException("QUIC indisponível neste sistema.");
+        var ip = await ResolveHostAsync(host, ct);
+        var options = new QuicClientConnectionOptions
+        {
+            RemoteEndPoint = new IPEndPoint(ip, port),
+            DefaultStreamErrorCode = 0,
+            DefaultCloseErrorCode = 0,
+            ClientAuthenticationOptions = new SslClientAuthenticationOptions
+            {
+                ApplicationProtocols = new List<SslApplicationProtocol> { new("fastsend") },
+                RemoteCertificateValidationCallback = (_, _, _, _) => true,
+            },
+        };
+        var connection = await QuicConnection.ConnectAsync(options, ct);
+        var stream = await connection.OpenOutboundStreamAsync(QuicStreamType.Bidirectional, ct);
+        return new TransportConnection(stream, connection, "quic");
+    }
+
+    public static async Task<TransportConnection> ConnectAnyQuicAsync(
+        IEnumerable<(string Host, int Port)> endpoints,
+        CancellationToken ct)
+    {
+        if (!IsQuicSupported) throw new NotSupportedException("QUIC indisponível neste sistema.");
+        Exception? last = null;
+        foreach (var ep in endpoints)
+        {
+            try
+            {
+                return await ConnectQuicAsync(ep.Host, ep.Port, ct);
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+            }
+        }
+        throw last ?? new IOException("Nenhum endereço QUIC respondeu.");
+    }
+
+    public static async Task<TcpClient> ConnectAnyAsync(
+        IEnumerable<(string Host, int Port)> endpoints,
+        CancellationToken ct = default)
+    {
+        Exception? last = null;
+        foreach (var ep in endpoints)
+        {
+            try
+            {
+                var client = new TcpClient();
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(TimeSpan.FromSeconds(2.5));
                 await client.ConnectAsync(ep.Host, ep.Port, cts.Token);
+                client.NoDelay = true;
                 client.SendBufferSize = 4 * 1024 * 1024;
                 client.ReceiveBufferSize = 4 * 1024 * 1024;
                 return client;
@@ -43,10 +172,101 @@ internal static class NetHelpers
             catch (Exception ex)
             {
                 last = ex;
-                client.Dispose();
             }
         }
         throw last ?? new IOException("Nenhum endereço do convite respondeu.");
+    }
+
+    public static async Task<TransportConnection> ConnectAnyTransportAsync(
+        IEnumerable<(string Host, int Port)> endpoints,
+        CancellationToken ct = default)
+    {
+        if (IsQuicSupported)
+        {
+            try
+            {
+                return await ConnectAnyQuicAsync(endpoints, ct);
+            }
+            catch
+            {
+                // Fallback TCP.
+            }
+        }
+        var tcp = new List<(string Host, int Port)>(endpoints);
+        foreach (var ep in tcp)
+        {
+            try
+            {
+                return await ConnectTcpAsync(ep.Host, ep.Port, ct);
+            }
+            catch
+            {
+                // Tenta o próximo endpoint.
+            }
+        }
+        throw new IOException("Nenhum endereço do convite respondeu.");
+    }
+
+    public static async Task<List<(string Host, int Port)>> DiscoverStunAsync(
+        string stunServer,
+        TimeSpan timeout,
+        CancellationToken ct)
+    {
+        var parts = stunServer.Split(':', 2);
+        var host = parts[0];
+        var port = parts.Length > 1 && int.TryParse(parts[1], out var p) && p > 0 ? p : 3478;
+        var addresses = await Dns.GetHostAddressesAsync(host, ct);
+        var serverIp = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork)
+            ?? throw new IOException("STUN não resolveu para IPv4.");
+        using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, 0));
+        var serverEndpoint = new IPEndPoint(serverIp, port);
+
+        // Binding request RFC 5389: tipo 0x0001, cookie mágico e ID de transação.
+        var request = new byte[20];
+        request[0] = 0x00;
+        request[1] = 0x01;
+        BinaryPrimitives.WriteUInt32BigEndian(request.AsSpan(4, 4), 0x2112A442);
+        RandomNumberGenerator.Fill(request.AsSpan(8, 12));
+        await udp.SendAsync(request, serverEndpoint, ct);
+
+        using var receiveCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        receiveCts.CancelAfter(timeout);
+        var received = await udp.ReceiveAsync(receiveCts.Token);
+        var buffer = received.Buffer;
+        if (buffer.Length < 20 ||
+            BinaryPrimitives.ReadUInt16BigEndian(buffer.AsSpan(0, 2)) != 0x0101 ||
+            BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(4, 4)) != 0x2112A442 ||
+            !buffer.AsSpan(8, 12).SequenceEqual(request.AsSpan(8, 12)))
+            throw new InvalidOperationException("STUN respondeu com Binding inválido.");
+
+        var declared = BinaryPrimitives.ReadUInt16BigEndian(buffer.AsSpan(2, 2));
+        var end = Math.Min(buffer.Length, 20 + declared);
+        var pos = 20;
+        while (pos + 4 <= end)
+        {
+            var type = BinaryPrimitives.ReadUInt16BigEndian(buffer.AsSpan(pos, 2));
+            var attrLen = BinaryPrimitives.ReadUInt16BigEndian(buffer.AsSpan(pos + 2, 2));
+            var value = buffer.AsSpan(pos + 4, Math.Min(attrLen, end - pos - 4));
+            pos += 4 + (attrLen + 3) / 4 * 4;
+            if (value.Length < 8 || value[0] != 0x00 || value[1] != 0x01) continue;
+
+            var mappedPort = BinaryPrimitives.ReadUInt16BigEndian(value.Slice(2, 2));
+            var mappedIp = new byte[4];
+            if (type == 0x0020) // XOR-MAPPED-ADDRESS
+            {
+                mappedPort ^= 0x2112;
+                ReadOnlySpan<byte> cookie = stackalloc byte[] { 0x21, 0x12, 0xA4, 0x42 };
+                for (var i = 0; i < 4; i++) mappedIp[i] = (byte)(value[4 + i] ^ cookie[i]);
+            }
+            else if (type == 0x0001) // MAPPED-ADDRESS
+            {
+                value.Slice(4, 4).CopyTo(mappedIp);
+            }
+            else continue;
+
+            return new List<(string Host, int Port)> { (new IPAddress(mappedIp).ToString(), mappedPort) };
+        }
+        throw new InvalidOperationException("STUN não devolveu endereço mapeado.");
     }
 }
 
@@ -173,16 +393,20 @@ internal sealed class TransferGate
 
 internal sealed class Sender : IDisposable
 {
-    private readonly TcpListener _listener;
+    private readonly TcpListener _tcpListener;
+    private QuicListener? _quicListener;
     private readonly byte[] _root;
     private readonly byte[] _fid;
     private readonly Archive _archive;
+    private readonly Task<string> _hashTask;
     private readonly int _chunkSize;
-    private readonly long _chunks;
+    private long _chunks;
+    private int _preferredChunkSize;
     private readonly Action<TransferStatus> _update;
     private readonly RateLimiter _limiter;
     private readonly TransferGate? _gate;
     private readonly DateTime _started = DateTime.UtcNow;
+    private string _transport = "—";
     private readonly SemaphoreSlim _manifestLock = new(1, 1);
     private Msg? _manifest;
     private int _connections;
@@ -201,13 +425,14 @@ internal sealed class Sender : IDisposable
         _root = root;
         _fid = Proto.FileId(root);
         _archive = archive;
+        _hashTask = Task.Run(() => _archive.ComputeSha256Async());
         _chunkSize = Math.Max(1, chunkMb) * 1024 * 1024;
         _chunks = Math.Max(1, (_archive.TotalSize + _chunkSize - 1) / _chunkSize);
         _update = update;
         _limiter = new RateLimiter(bytesPerSecond);
         _gate = gate;
         _progress = new FileProgressTracker(_archive.Files, _chunkSize, _archive.TotalSize);
-        _listener = new TcpListener(IPAddress.Any, port);
+        _tcpListener = new TcpListener(IPAddress.Any, port);
     }
 
     public static Task<Sender> StartAsync(
@@ -231,14 +456,56 @@ internal sealed class Sender : IDisposable
         TransferGate? gate = null)
     {
         var sender = new Sender(archive, port, root, chunkMb, update, bytesPerSecond, gate);
-        sender._listener.Start();
+        sender._tcpListener.Start();
+        if (NetHelpers.IsQuicSupported)
+        {
+            try
+            {
+                sender._quicListener = await CreateQuicListenerAsync(port);
+                _ = Task.Run(sender.AcceptQuicLoopAsync);
+            }
+            catch
+            {
+                sender._quicListener = null;
+            }
+        }
         sender.Publish("esperando receptor");
-        _ = Task.Run(sender.AcceptLoopAsync);
+        _ = Task.Run(sender.AcceptTcpLoopAsync);
         await Task.CompletedTask;
         return sender;
     }
 
-    private async Task AcceptLoopAsync()
+    private static async Task<QuicListener> CreateQuicListenerAsync(int port)
+    {
+        var cert = CreateSelfSignedCertificate();
+        var options = new QuicListenerOptions
+        {
+            ListenEndPoint = new IPEndPoint(IPAddress.Any, port),
+            ApplicationProtocols = new List<SslApplicationProtocol> { new("fastsend") },
+            ConnectionOptionsCallback = (_, _, _) => ValueTask.FromResult(new QuicServerConnectionOptions
+            {
+                DefaultStreamErrorCode = 0,
+                DefaultCloseErrorCode = 0,
+                ServerAuthenticationOptions = new SslServerAuthenticationOptions
+                {
+                    ApplicationProtocols = new List<SslApplicationProtocol> { new("fastsend") },
+                    ServerCertificate = cert,
+                },
+            }),
+        };
+        return await QuicListener.ListenAsync(options);
+    }
+
+    private static X509Certificate2 CreateSelfSignedCertificate()
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest("CN=FastSend", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(365));
+    }
+
+    private async Task AcceptTcpLoopAsync()
     {
         var token = _gate?.Token ?? CancellationToken.None;
         while (_running)
@@ -247,7 +514,7 @@ internal sealed class Sender : IDisposable
             try
             {
                 token.ThrowIfCancellationRequested();
-                client = await _listener.AcceptTcpClientAsync().WaitAsync(token);
+                client = await _tcpListener.AcceptTcpClientAsync().WaitAsync(token);
             }
             catch (OperationCanceledException)
             {
@@ -258,20 +525,57 @@ internal sealed class Sender : IDisposable
             {
                 break;
             }
-            _ = Task.Run(() => HandleAsync(client));
+            _ = Task.Run(() => HandleConnectionAsync(new TransportConnection(client.GetStream(), client, "tcp")));
         }
     }
 
-    private async Task HandleAsync(TcpClient client)
+    private async Task AcceptQuicLoopAsync()
     {
-        client.NoDelay = true;
-        client.SendBufferSize = 4 * 1024 * 1024;
-        client.ReceiveBufferSize = 4 * 1024 * 1024;
-        await using var stream = client.GetStream();
+        if (_quicListener is null) return;
+        var token = _gate?.Token ?? CancellationToken.None;
+        while (_running)
+        {
+            QuicConnection connection;
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                connection = await _quicListener.AcceptConnectionAsync(token);
+            }
+            catch (OperationCanceledException)
+            {
+                Publish("cancelado");
+                break;
+            }
+            catch
+            {
+                break;
+            }
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await using var owned = connection;
+                    var stream = await connection.AcceptInboundStreamAsync(token);
+                    await HandleConnectionAsync(new TransportConnection(stream, connection, "quic"));
+                }
+                catch
+                {
+                    // Conexão QUIC recusada ou encerrada.
+                }
+            });
+        }
+    }
+
+    private async Task HandleConnectionAsync(TransportConnection connection)
+    {
+        using var ownedConnection = connection;
+        var stream = connection.Stream;
         var reader = new SocketReader(stream);
         using var archiveReader = _archive.OpenReader();
         var connected = false;
         var token = _gate?.Token ?? CancellationToken.None;
+        _transport = connection.Kind;
 
         try
         {
@@ -286,8 +590,19 @@ internal sealed class Sender : IDisposable
                 var msg = await Proto.RecvJsonAsync<Msg>(reader, key).WaitAsync(token);
                 if (msg.Op == "manifest")
                 {
-                    var manifest = await GetManifestAsync().WaitAsync(token);
+                    if (msg.PreferredChunk > 0 && _preferredChunkSize == 0)
+                    {
+                        _preferredChunkSize = Math.Clamp(msg.PreferredChunk, 8 * 1024 * 1024, 64 * 1024 * 1024);
+                        _chunks = Math.Max(1, (_archive.TotalSize + _preferredChunkSize - 1) / _preferredChunkSize);
+                    }
+                    var effectiveChunkSize = _preferredChunkSize > 0 ? _preferredChunkSize : _chunkSize;
+                    var manifest = await GetManifestAsync(msg.Pv, effectiveChunkSize).WaitAsync(token);
                     await Proto.SendJsonAsync(stream, key, manifest).WaitAsync(token);
+                }
+                else if (msg.Op == "hash")
+                {
+                    var sha = await _hashTask.WaitAsync(token);
+                    await Proto.SendJsonAsync(stream, key, new Msg { Ok = true, Sha256 = sha }).WaitAsync(token);
                 }
                 else if (msg.Op == "chunk")
                 {
@@ -299,19 +614,27 @@ internal sealed class Sender : IDisposable
                     }
 
                     if (_gate is not null) await _gate.WaitAsync();
-                    var offset = i * _chunkSize;
-                    var length = (int)Math.Min(_chunkSize, _archive.TotalSize - offset);
-                    var buffer = new byte[Math.Max(0, length)];
-                    var read = await archiveReader.ReadAtAsync(offset, buffer, buffer.Length);
-                    await _limiter.WaitAsync(read);
-                    await Proto.WriteFrameAsync(
-                        stream,
-                        key,
-                        Proto.MakeChunk(i, buffer, read),
-                        Proto.ChunkAad(_fid, i)).WaitAsync(token);
+                    var effectiveChunkSize = _preferredChunkSize > 0 ? _preferredChunkSize : _chunkSize;
+                    var offset = i * effectiveChunkSize;
+                    var length = (int)Math.Min(effectiveChunkSize, _archive.TotalSize - offset);
+                    var buffer = ArrayPool<byte>.Shared.Rent(Math.Max(1, length));
+                    try
+                    {
+                        var read = await archiveReader.ReadAtAsync(offset, buffer, length);
+                        await _limiter.WaitAsync(read);
+                        await Proto.WriteFrameAsync(
+                            stream,
+                            key,
+                            Proto.MakeChunk(i, buffer, read),
+                            Proto.ChunkAad(_fid, i)).WaitAsync(token);
 
-                    _progress.Mark(i, read);
-                    Publish("enviando");
+                        _progress.Mark(i, read);
+                        Publish("enviando");
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(buffer);
+                    }
                 }
                 else if (msg.Op == "close")
                 {
@@ -334,27 +657,41 @@ internal sealed class Sender : IDisposable
                 Interlocked.Decrement(ref _connections);
                 Publish(_gate?.Canceled == true ? "cancelado" : "esperando receptor");
             }
-            client.Dispose();
+            // ownedConnection é descartado no finally implícito do using.
         }
     }
 
-    private async Task<Msg> GetManifestAsync()
+    private async Task<Msg> GetManifestAsync(int pv, int chunkSize)
     {
-        if (_manifest != null) return _manifest;
-        await _manifestLock.WaitAsync();
-        try
+        if (pv < 2)
         {
-            if (_manifest == null)
+            var sha = await _hashTask;
+            await _manifestLock.WaitAsync();
+            try
             {
-                var sha = await _archive.ComputeSha256Async();
-                _manifest = _archive.ToManifest(_archive.DisplayName, _chunkSize, _chunks, sha);
+                if (_manifest is null) _manifest = _archive.ToManifest(_archive.DisplayName, chunkSize, _chunks, sha);
+                else if (string.IsNullOrWhiteSpace(_manifest.Sha256)) _manifest.Sha256 = sha;
+                return _manifest;
             }
-            return _manifest;
+            finally { _manifestLock.Release(); }
         }
-        finally
+
+        if (_hashTask.IsCompletedSuccessfully)
         {
-            _manifestLock.Release();
+            var sha = _hashTask.Result;
+            await _manifestLock.WaitAsync();
+            try
+            {
+                if (_manifest is null) _manifest = _archive.ToManifest(_archive.DisplayName, chunkSize, _chunks, sha);
+                else if (string.IsNullOrWhiteSpace(_manifest.Sha256)) _manifest.Sha256 = sha;
+                return _manifest;
+            }
+            finally { _manifestLock.Release(); }
         }
+
+        // Hash ainda não pronto: devolve manifesto sem SHA-256 para permitir
+        // início imediato da transferência (compatível com clientes v2).
+        return _archive.ToManifest(_archive.DisplayName, _chunkSize, _chunks, string.Empty);
     }
 
     private void Publish(string text)
@@ -369,6 +706,7 @@ internal sealed class Sender : IDisposable
             Connections = Volatile.Read(ref _connections),
             ChunksTotal = _chunks,
             StartedAt = _started,
+            Transport = _transport,
         };
         _progress.ApplyTo(status, _archive.DisplayName);
         _update(status);
@@ -377,7 +715,9 @@ internal sealed class Sender : IDisposable
     public void Dispose()
     {
         _running = false;
-        try { _listener.Stop(); } catch { }
+        try { _tcpListener.Stop(); } catch { }
+        if (_quicListener is not null) { _ = _quicListener.DisposeAsync(); }
+        _quicListener = null;
         _manifestLock.Dispose();
     }
 }
@@ -468,10 +808,33 @@ internal static class Receiver
         var started = DateTime.UtcNow;
         var token = gate?.Token ?? CancellationToken.None;
         token.ThrowIfCancellationRequested();
-        var manifest = await FetchManifestAsync(invite).WaitAsync(token);
+        var transport = "—";
+        var rttMs = -1.0;
+
+        var stunServer = "stun.l.google.com";
+        var relayUrl = (string?)null;
+        var preferredChunk = 32 * 1024 * 1024;
+        try
+        {
+            var probeResult = await ConnectionManager.ConnectAsync(invite.Endpoints, TimeSpan.FromSeconds(2.5), stunServer, relayUrl, token);
+            if (probeResult.Ok)
+            {
+                var rtt = probeResult.Rtt ?? TimeSpan.FromMilliseconds(0);
+                preferredChunk = (int)(rtt.TotalMilliseconds) < 10000
+                    ? 16 * 1024 * 1024
+                    : (int)(rtt.TotalMilliseconds) < 50000 ? 32 * 1024 * 1024 : 64 * 1024 * 1024;
+            }
+        }
+        catch
+        {
+            // Mantém padrão.
+        }
+
+        var manifest = await FetchManifestAsync(invite, preferredChunk).WaitAsync(token);
         if (manifest.Ok == false) throw new IOException(manifest.Error ?? "Falha no manifesto.");
 
         var chunkSize = manifest.ChunkSize > 0 ? manifest.ChunkSize : 16 * 1024 * 1024;
+        var expectedHash = manifest.Sha256 ?? string.Empty;
         var total = Math.Max(0, manifest.Size);
         var chunks = Math.Max(1, manifest.Chunks);
         var fid = Proto.FileId(invite.Key);
@@ -521,6 +884,8 @@ internal static class Receiver
                 ChunksDone = scheduler.Snapshot().Count,
                 ChunksTotal = chunks,
                 StartedAt = started,
+                Transport = transport,
+                RttMs = rttMs,
             };
             progress.ApplyTo(status, status.FileName);
             update(status);
@@ -536,13 +901,17 @@ internal static class Receiver
             {
                 token.ThrowIfCancellationRequested();
                 if (gate is not null) await gate.WaitAsync();
-                TcpClient? client = null;
+                TransportConnection? connection = null;
                 var connected = false;
+                var inFlight = new List<long>();
                 try
                 {
-                    client = await NetHelpers.ConnectAnyAsync(invite.Endpoints).WaitAsync(token);
-                    client.NoDelay = true;
-                    var stream = client.GetStream();
+                    var connectResult = await ConnectionManager.ConnectAsync(invite.Endpoints, TimeSpan.FromSeconds(2.5), stunServer, relayUrl, token);
+                    connection = connectResult.Ok ? connectResult.Connection : null;
+                    if (connection is null) throw new IOException(connectResult.Error ?? "Sem caminho de conexão disponível.");
+                    transport = connectResult.TransportKind;
+                    rttMs = (double)(connectResult.Rtt ?? TimeSpan.FromMilliseconds(0)).TotalMilliseconds;
+                    var stream = connection.Stream;
                     var reader = new SocketReader(stream);
                     var key = await Proto.HandshakeClientAsync(stream, invite.Key).WaitAsync(token);
                     connected = true;
@@ -551,42 +920,54 @@ internal static class Receiver
 
                     using var writer = archive.OpenWriter();
                     var savedCount = 0;
+                    const int pipelineDepth = 16;
 
-                    while (scheduler.Remaining > 0)
+                    while (scheduler.Remaining > 0 || inFlight.Count > 0)
                     {
-                        var i = scheduler.Take();
-                        if (i < 0) break;
-                        if (gate is not null) await gate.WaitAsync();
+                        while (inFlight.Count < pipelineDepth && scheduler.Remaining > 0)
+                        {
+                            var i = scheduler.Take();
+                            if (i < 0) break;
+                            if (gate is not null) await gate.WaitAsync();
+                            await Proto.SendJsonAsync(stream, key, new Msg { Op = "chunk", I = i }).WaitAsync(token);
+                            inFlight.Add(i);
+                        }
+                        if (inFlight.Count == 0) break;
 
-                        await Proto.SendJsonAsync(stream, key, new Msg { Op = "chunk", I = i }).WaitAsync(token);
-                        var pt = await Proto.ReadFrameAsync(reader, key, Proto.ChunkAad(fid, i)).WaitAsync(token);
+                        token.ThrowIfCancellationRequested();
+                        var expected = inFlight[0];
+                        var pt = await Proto.ReadFrameAsync(reader, key, Proto.ChunkAad(fid, expected)).WaitAsync(token);
                         var (index, data) = Proto.ParseChunk(pt);
-                        if (index != i) throw new InvalidDataException("Servidor respondeu outro chunk.");
+                        if (index != expected)
+                            throw new InvalidDataException("Servidor respondeu outro chunk.");
 
-                        await writer.WriteAtAsync(i * chunkSize, data, data.Length).WaitAsync(token);
-                        scheduler.Done(i);
-                        progress.Mark(i, data.Length);
+                        inFlight.RemoveAt(0);
+                        await writer.WriteAtAsync(index * chunkSize, data, data.Length).WaitAsync(token);
+                        await writer.FlushAsync().WaitAsync(token);
+                        scheduler.Done(index);
+                        progress.Mark(index, data.Length);
 
                         Interlocked.Add(ref downloaded, data.Length);
                         Publish("baixando");
 
                         savedCount++;
-                        if (savedCount % 50 == 0 || scheduler.Remaining == 0)
+                        if (savedCount % 2 == 0 || (scheduler.Remaining == 0 && inFlight.Count == 0))
                         {
                             lock (stateLock) Save();
                         }
                     }
 
                     Interlocked.Decrement(ref connections);
-                    client.Dispose();
+                    connection?.Dispose();
                     return;
                 }
                 catch
                 {
-                    client?.Dispose();
+                    connection?.Dispose();
                     if (connected) Interlocked.Decrement(ref connections);
                     if (token.IsCancellationRequested) throw new OperationCanceledException(token);
-                    scheduler.FailInflight();
+                    foreach (var i in inFlight) scheduler.Fail(i);
+                    inFlight.Clear();
                     failures++;
                     Publish($"reconectando ({failures})");
                     if (failures > 200) throw;
@@ -597,12 +978,39 @@ internal static class Receiver
 
         try
         {
-            var pool = Enumerable.Range(0, Math.Max(1, workers)).Select(_ => WorkerAsync());
-            await Task.WhenAll(pool);
+            var maxWorkers = Math.Max(1, workers);
+            var workerTasks = new List<Task>();
+            var activeWorkers = 0;
+            void Spawn() { workerTasks.Add(WorkerAsync()); activeWorkers++; }
+            var initial = Math.Min(2, maxWorkers);
+            for (var i = 0; i < initial; i++) Spawn();
+
+            long lastBytes = Interlocked.Read(ref downloaded);
+            var lastTime = DateTime.UtcNow;
+            double best = 0;
+            while (workerTasks.Any(t => !t.IsCompleted) && scheduler.Remaining > 0 && !token.IsCancellationRequested)
+            {
+                try { await Task.Delay(2000, token); } catch (OperationCanceledException) { break; }
+                if (token.IsCancellationRequested) break;
+                if (scheduler.Remaining <= 0) break;
+                var now = DateTime.UtcNow;
+                var dt = (now - lastTime).TotalSeconds;
+                if (dt > 0)
+                {
+                    var tp = (Interlocked.Read(ref downloaded) - lastBytes) / 1024d / 1024d / dt;
+                    if (tp > best * 1.1 && activeWorkers < maxWorkers) Spawn();
+                    best = Math.Max(best, tp);
+                }
+                lastBytes = Interlocked.Read(ref downloaded);
+                lastTime = now;
+            }
+            await Task.WhenAll(workerTasks);
 
             Publish("verificando integridade");
+            if (string.IsNullOrWhiteSpace(expectedHash))
+                expectedHash = await FetchHashAsync(invite, token);
             var hash = await archive.ComputeSha256Async();
-            if (!string.Equals(hash, manifest.Sha256, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Hash final divergente. Baixe novamente.");
 
             Archive.Finalize(archive, destination, isFolder);
@@ -628,6 +1036,8 @@ internal static class Receiver
                 ChunksTotal = chunks,
                 StartedAt = started,
                 Error = ex.Message,
+                Transport = transport,
+                RttMs = rttMs,
             };
             progress.ApplyTo(status, status.FileName);
             update(status);
@@ -635,15 +1045,27 @@ internal static class Receiver
         }
     }
 
-    private static async Task<Msg> FetchManifestAsync(Invite invite)
+    private static async Task<Msg> FetchManifestAsync(Invite invite, int preferredChunk)
     {
-        using var client = await NetHelpers.ConnectAnyAsync(invite.Endpoints);
-        client.NoDelay = true;
-        var stream = client.GetStream();
+        using var connection = await NetHelpers.ConnectAnyTransportAsync(invite.Endpoints);
+        var stream = connection.Stream;
         var reader = new SocketReader(stream);
         var key = await Proto.HandshakeClientAsync(stream, invite.Key);
-        await Proto.SendJsonAsync(stream, key, new Msg { Op = "manifest" });
+        await Proto.SendJsonAsync(stream, key, new Msg { Op = "manifest", Pv = 2, PreferredChunk = preferredChunk });
         return await Proto.RecvJsonAsync<Msg>(reader, key);
+    }
+
+    private static async Task<string> FetchHashAsync(Invite invite, CancellationToken token)
+    {
+        using var connection = await NetHelpers.ConnectAnyTransportAsync(invite.Endpoints, token);
+        var stream = connection.Stream;
+        var reader = new SocketReader(stream);
+        var key = await Proto.HandshakeClientAsync(stream, invite.Key).WaitAsync(token);
+        await Proto.SendJsonAsync(stream, key, new Msg { Op = "hash" }).WaitAsync(token);
+        var msg = await Proto.RecvJsonAsync<Msg>(reader, key).WaitAsync(token);
+        if (msg.Ok != true || string.IsNullOrWhiteSpace(msg.Sha256))
+            throw new InvalidDataException("Hash final não disponível no host.");
+        return msg.Sha256!;
     }
 
     private static HashSet<long>? LoadState(string path, byte[] fid, Msg manifest)

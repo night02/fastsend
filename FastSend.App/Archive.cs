@@ -145,7 +145,7 @@ internal sealed class Archive
                 var full = SafePath(partRoot, rel);
                 var dir = Path.GetDirectoryName(full);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                using var stream = new FileStream(full, FileMode.Create, FileAccess.Write, FileShare.Read);
+                using var stream = new FileStream(full, FileMode.Create, FileAccess.Write, FileShare.Read, bufferSize: 64 * 1024, FileOptions.Asynchronous);
                 var size = Math.Max(0, f.S);
                 if (size > 0) stream.SetLength(size);
                 files.Add(new FileEntry { RelativePath = rel.Replace('\\', '/'), FullPath = full, Size = size, Offset = off });
@@ -154,7 +154,7 @@ internal sealed class Archive
         }
         else
         {
-            using var stream = new FileStream(partRoot, FileMode.Create, FileAccess.Write, FileShare.Read);
+            using var stream = new FileStream(partRoot, FileMode.Create, FileAccess.Write, FileShare.Read, bufferSize: 64 * 1024, FileOptions.Asynchronous);
             if (totalSize > 0) stream.SetLength(totalSize);
             files.Add(new FileEntry { RelativePath = Path.GetFileName(dest), FullPath = partRoot, Size = totalSize, Offset = 0 });
             off = totalSize;
@@ -268,34 +268,67 @@ internal sealed class ArchiveReader : IDisposable
     private FileStream Stream(FileEntry entry)
     {
         if (_streams.TryGetValue(entry.FullPath, out var existing)) return existing;
-        var stream = new FileStream(entry.FullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var stream = new FileStream(
+            entry.FullPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite,
+            bufferSize: 64 * 1024,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
         _streams[entry.FullPath] = stream;
         return stream;
+    }
+
+    private FileEntry? FindEntry(long offset)
+    {
+        var files = _archive.Files;
+        if (files.Count == 0) return null;
+
+        int lo = 0, hi = files.Count - 1, ans = -1;
+        while (lo <= hi)
+        {
+            var mid = (lo + hi) / 2;
+            if (files[mid].Offset <= offset)
+            {
+                ans = mid;
+                lo = mid + 1;
+            }
+            else hi = mid - 1;
+        }
+        if (ans < 0) ans = 0;
+        while (ans < files.Count && offset >= files[ans].Offset + files[ans].Size && files[ans].Size > 0)
+            ans++;
+        if (ans >= files.Count) return null;
+        return files[ans];
     }
 
     public async Task<int> ReadAtAsync(long offset, byte[] buffer, int count)
     {
         if (count <= 0 || offset >= _archive.TotalSize) return 0;
         var written = 0;
+        var currentOffset = offset;
 
-        foreach (var entry in _archive.Files)
+        while (written < count && currentOffset < _archive.TotalSize)
         {
-            if (entry.Size <= 0) continue;
+            var entry = FindEntry(currentOffset);
+            if (entry is null || entry.Size <= 0) break;
+
             var end = entry.Offset + entry.Size;
-            if (offset >= end) continue;
-            if (offset < entry.Offset) break;
+            if (currentOffset < entry.Offset)
+            {
+                currentOffset = entry.Offset;
+                if (currentOffset >= _archive.TotalSize) break;
+                continue;
+            }
+            if (currentOffset >= end) continue;
 
             var fs = Stream(entry);
-            fs.Position = offset - entry.Offset;
-            while (written < count && offset < end)
-            {
-                var want = (int)Math.Min(count - written, end - offset);
-                var n = await fs.ReadAsync(buffer.AsMemory(written, want));
-                if (n == 0) throw new EndOfStreamException("Arquivo de origem mudou durante o envio.");
-                written += n;
-                offset += n;
-            }
-            if (written == count) break;
+            fs.Position = currentOffset - entry.Offset;
+            var want = (int)Math.Min(count - written, end - currentOffset);
+            var n = await fs.ReadAsync(buffer.AsMemory(written, want));
+            if (n == 0) throw new EndOfStreamException("Arquivo de origem mudou durante o envio.");
+            written += n;
+            currentOffset += n;
         }
         return written;
     }
@@ -317,34 +350,72 @@ internal sealed class ArchiveWriter : IDisposable
     private FileStream Stream(FileEntry entry)
     {
         if (_streams.TryGetValue(entry.FullPath, out var existing)) return existing;
-        var stream = new FileStream(entry.FullPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+        var stream = new FileStream(
+            entry.FullPath,
+            FileMode.Open,
+            FileAccess.Write,
+            FileShare.ReadWrite,
+            bufferSize: 64 * 1024,
+            FileOptions.Asynchronous);
         _streams[entry.FullPath] = stream;
         return stream;
+    }
+
+    private FileEntry? FindEntry(long offset)
+    {
+        var files = _archive.Files;
+        if (files.Count == 0) return null;
+
+        int lo = 0, hi = files.Count - 1, ans = -1;
+        while (lo <= hi)
+        {
+            var mid = (lo + hi) / 2;
+            if (files[mid].Offset <= offset)
+            {
+                ans = mid;
+                lo = mid + 1;
+            }
+            else hi = mid - 1;
+        }
+        if (ans < 0) ans = 0;
+        while (ans < files.Count && offset >= files[ans].Offset + files[ans].Size && files[ans].Size > 0)
+            ans++;
+        if (ans >= files.Count) return null;
+        return files[ans];
     }
 
     public async Task WriteAtAsync(long offset, byte[] data, int count)
     {
         if (count <= 0) return;
         var written = 0;
+        var currentOffset = offset;
 
-        foreach (var entry in _archive.Files)
+        while (written < count && currentOffset < _archive.TotalSize)
         {
-            if (entry.Size <= 0) continue;
+            var entry = FindEntry(currentOffset);
+            if (entry is null || entry.Size <= 0) break;
+
             var end = entry.Offset + entry.Size;
-            if (offset >= end) continue;
-            if (offset < entry.Offset) break;
+            if (currentOffset < entry.Offset)
+            {
+                currentOffset = entry.Offset;
+                if (currentOffset >= _archive.TotalSize) break;
+                continue;
+            }
+            if (currentOffset >= end) continue;
 
             var fs = Stream(entry);
-            fs.Position = offset - entry.Offset;
-            while (written < count && offset < end)
-            {
-                var want = (int)Math.Min(count - written, end - offset);
-                await fs.WriteAsync(data.AsMemory(written, want));
-                written += want;
-                offset += want;
-            }
-            if (written == count) break;
+            fs.Position = currentOffset - entry.Offset;
+            var want = (int)Math.Min(count - written, end - currentOffset);
+            await fs.WriteAsync(data.AsMemory(written, want));
+            written += want;
+            currentOffset += want;
         }
+    }
+
+    public async Task FlushAsync()
+    {
+        foreach (var stream in _streams.Values) await stream.FlushAsync();
     }
 
     public void Dispose()

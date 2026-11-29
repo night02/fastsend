@@ -20,9 +20,9 @@ A interface é escura, com barra superior própria, navegação lateral, cards c
 - **Receber**: cole a sala de 6 caracteres (ou `FS-...`), escolha o destino → *Baixar agora*. **Cancelar** interrompe o download e pergunta se o parcial deve ser mantido para retomar ou apagado.
 - **Amigos**: pedido por **nick na mesma rede**, ou convite `FSF-...` com QR para fora dela; aceite/recusa antes de qualquer conexão, pedido de conexão com escolha de destino e autorização de 15 minutos. Presença automática, **apelido local** e **bloqueio** também ficam só neste PC.
 - **Perfil local**: nickname, avatar e ID salvos apenas neste PC em `%AppData%\FastSend`, com criação/edição no estilo Discord.
-- **Progresso**: barra com gradiente, velocidade, ETA, conexões, **arquivo atual com bytes concluídos**, **pausar/retomar/cancelar** e limite de velocidade em MB/s.
+- **Progresso**: barra com gradiente, velocidade suavizada (EMA), ETA, conexões, **arquivo atual com bytes concluídos**, **pausar/retomar/cancelar**, limite de velocidade em MB/s e status com transporte/latência.
 - **Histórico**: últimas transferências em Atualizações e diálogo **Ver histórico** com os 30 registros, busca, **Abrir pasta** e **Limpar histórico**.
-- **Rede**: detecta Tailscale, mostra status, aceita IP/DDNS público e tem botão **Testar conexão**.
+- **Rede**: detecta Tailscale, mostra status, aceita IP/DDNS público, tem botão **Testar conexão** e escolhe QUIC com fallback TCP; STUN é opcional e relay é configurável.
 - **Segurança local**: segredos, tokens e convites são gravados com DPAPI do usuário atual; versões antigas em texto puro são migradas ao abrir.
 - **Diagnóstico**: *Copiar diagnóstico* gera um resumo sem códigos, tokens, nomes de arquivos nem segredos.
 
@@ -42,10 +42,10 @@ O app não envia nada para servidores: a resolução de DDNS é apenas local, pa
 
 Repositório: **https://github.com/night02/fastsend**
 
-- Push de tag `v*` (ex.: `v0.3.9`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
+- Push de tag `v*` (ex.: `v0.4.0`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
 - Ao abrir, o app consulta `https://api.github.com/repos/night02/fastsend/releases/latest`. Só instala se houver versão maior **e** o SHA-256 publicado conferir com o download.
 - Um atualizador destacado espera o app fechar, substitui o executável e relança. Se houver transferência ativa, a instalação espera terminar.
-- **Quem está na v0.3.0 ou v0.3.1 deve atualizar manualmente uma vez**: essas versões tinham um bug ao verificar o download com SHA-256. Baixe a v0.3.9 na Release e substitua o `FastSend.exe`. A correção do auto-install começou na v0.3.2 e continua na v0.3.9.
+- **Quem está na v0.3.0 ou v0.3.1 deve atualizar manualmente uma vez**: essas versões tinham um bug ao verificar o download com SHA-256. Baixe a v0.3.9 na Release e substitua o `FastSend.exe`. A correção do auto-install começou na v0.3.2 e continua na v0.4.0.
 - O `.exe` não fica versionado (build atual ~52 MB); é distribuído pela Release.
 - Release: **https://github.com/night02/fastsend/releases/latest**
 
@@ -53,7 +53,7 @@ Repositório: **https://github.com/night02/fastsend**
 
 ```text
 dotnet build            → 0 avisos / 0 erros
---selftest              → transferência byte a byte + progresso por arquivo + migração DPAPI + sala de 6 caracteres + endpoints remotos
+--selftest              → transferência byte a byte + progresso por arquivo + migração DPAPI + sala de 6 caracteres + endpoints remotos + STUN sintético + retomada (exit code confiável)
 --friend-selftest       → amizade, autorização, convite de arquivo e resolução da sala pelo amigo
 test/check-code.mjs     → FS-... lido do C# e reconstruído idêntico
 test/room-code-test.mjs → sala de 6 caracteres, normalização e armazenamento local
@@ -69,6 +69,7 @@ Sala segura             → expira em 30 min, revogação e limite de consultas
 Cancelar                → interrompe envio/download e mantém ou apaga o parcial
 Histórico completo      → 30 registros, busca, abrir pasta e limpar
 CLI multi-arquivo       → vários arquivos/pastas em um convite, hash e offsets conferidos
+Benchmark v0.4.0        → 1 GiB em ~8,3 s (~123 MB/s), hash SHA-256 conferido
 Release v0.3.4          → workflow OK, checksum publicado, rótulos e valores centralizados, auto-install v0.3.3 -> v0.3.4 validado
 Release v0.3.5          → workflow OK, checksum publicado, nick na LAN, sala curta na LAN e auto-install v0.3.4 -> v0.3.5 validados
 Release v0.3.6          → workflow OK, checksum publicado, layout organizado por seção, histórico separado e auto-install v0.3.5 -> v0.3.6 validados
@@ -161,7 +162,7 @@ O `--selftest` grava `selftest.txt`; o `--friend-selftest` grava `friend-selftes
 Para gerar o executável:
 
 ```bat
-dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.3.9 -o dist
+dotnet publish FastSend.App/FastSend.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=0.4.0 -o dist
 ```
 
 ## Estrutura

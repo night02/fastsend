@@ -16,7 +16,7 @@
     <DebugSymbols>false</DebugSymbols>
     <AssemblyName>FastSend</AssemblyName>
     <RootNamespace>FastSend.App</RootNamespace>
-    <Version>0.3.9</Version>
+    <Version>0.4.0</Version>
     <Company>night02</Company>
     <Product>FastSend</Product>
   </PropertyGroup>

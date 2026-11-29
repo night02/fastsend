@@ -31,6 +31,9 @@ internal sealed class MainForm : Form
     private string[] _sourcePaths = Array.Empty<string>();
     private string? _lastTransferPath;
     private string? _partialPath;
+    private double _emaBytesPerSec; // média móvel (EMA) da velocidade em bytes/s
+    private string? _lastTransferTransport;
+    private double _lastTransferRttMs;
     private readonly Dictionary<string, bool> _presence = new(StringComparer.OrdinalIgnoreCase);
     private readonly System.Windows.Forms.Timer _roomTimer = new() { Interval = 15_000 };
     private readonly System.Windows.Forms.Timer _presenceTimer = new() { Interval = 30_000 };
@@ -1958,13 +1961,33 @@ internal sealed class MainForm : Form
             _done.Text = $"{FormatBytes(status.Done)} / {FormatBytes(status.Total)}";
 
             var elapsed = Math.Max(0.5, (DateTime.UtcNow - status.StartedAt).TotalSeconds);
-            var speed = status.Done / elapsed;
+            var instant = status.Done > 0 ? status.Done / elapsed : 0;
+            if (status.Done <= 0) _emaBytesPerSec = 0;
+            else if (_emaBytesPerSec <= 0) _emaBytesPerSec = instant;
+            else _emaBytesPerSec = _emaBytesPerSec * 0.8 + instant * 0.2;
+            var speed = _emaBytesPerSec;
             _speed.Text = FormatBytes((long)speed) + "/s";
             _eta.Text = speed > 0 ? FormatTime((status.Total - status.Done) / speed) : "—";
             _conns.Text = status.Connections.ToString();
-            _status.Text = _gate.Paused
+            _lastTransferTransport = status.Transport;
+            _lastTransferRttMs = status.RttMs;
+            var stateText = _gate.Paused
                 ? "pausado"
                 : status.Error is not null ? "erro: " + status.Error : status.Text;
+            var transport = string.IsNullOrWhiteSpace(status.Transport) || status.Transport == "—"
+                ? "local"
+                : status.Transport;
+            var latency = status.RttMs > 0 ? $"lat {status.RttMs:0.#}ms" : "";
+            var perf = status.Done > 0 && speed > 0
+                ? $"{FormatBytes((long)(speed / 1048576.0))} MB/s · {PerformanceIndicator(speed / 1048576.0)}"
+                : "—";
+            _status.Text = stateText;
+            if (status.Error is null && status.Text != "cancelado")
+            {
+                _status.Text += " · " + transport;
+                if (latency.Length > 0) _status.Text += " · " + latency;
+                if (perf != "—") _status.Text += " · " + perf;
+            }
 
             if (status.Text == "cancelado")
             {
@@ -2101,7 +2124,7 @@ internal sealed class MainForm : Form
     {
         try
         {
-            TryCopy(DiagnosticsService.Build(_store, _friends, _settings));
+            TryCopy(DiagnosticsService.Build(_store, _friends, _settings, _lastTransferTransport, _lastTransferRttMs));
             _updateStatus.Text = "Diagnóstico copiado (sem segredos ou códigos).";
         }
         catch (Exception ex)
@@ -2211,6 +2234,16 @@ internal sealed class MainForm : Form
         if (seconds < 60) return Math.Ceiling(seconds) + "s";
         if (seconds < 3600) return Math.Floor(seconds / 60) + "m " + Math.Ceiling(seconds % 60) + "s";
         return Math.Floor(seconds / 3600) + "h " + Math.Floor((seconds % 3600) / 60) + "m";
+    }
+
+    // Indicador de performance baseado na velocidade média efetiva (MB/s).
+    private static string PerformanceIndicator(double mbPerSec)
+    {
+        if (mbPerSec >= 100) return "excelente";
+        if (mbPerSec >= 50) return "bom";
+        if (mbPerSec >= 10) return "limitado";
+        if (mbPerSec > 0) return "lento";
+        return "—";
     }
 
     // ---------- Construção de controles ----------

@@ -8,7 +8,7 @@ internal static class DiagnosticsService
     /// Relatório para copiar ao usuário. Não inclui códigos, tokens, segredos,
     /// nomes de arquivos nem endereços completos de contatos.
     /// </summary>
-    public static string Build(ProfileStore store, FriendService friends, LocalSettings settings)
+    public static string Build(ProfileStore store, FriendService friends, LocalSettings settings, string? lastTransport = null, double? lastRttMs = null)
     {
         var net = RemoteAccess.Inspect();
         var sb = new StringBuilder();
@@ -23,6 +23,8 @@ internal static class DiagnosticsService
         sb.AppendLine($"contatos: {store.Contacts.Count} · convites ativos: {store.InviteTokens.Count}");
         sb.AppendLine($"pedidos pendentes: {settings.PendingRequests.Count} · histórico: {settings.History.Count}");
         sb.AppendLine($"rede: {net.Summary}");
+        var latencyText = lastRttMs.HasValue && lastRttMs.Value >= 0 ? $" · latência {lastRttMs.Value:0.#}ms" : "";
+        sb.AppendLine($"última transferência: transport {(string.IsNullOrWhiteSpace(lastTransport) ? "—" : lastTransport)}{latencyText}");
         sb.AppendLine();
         sb.AppendLine("últimos erros:");
         sb.AppendLine(AppLog.Tail());

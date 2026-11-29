@@ -51,6 +51,9 @@ jobs:
           if (-not (Select-String -Path dist\selftest.txt -Pattern '^OK:' -Quiet)) {
             throw 'Selftest de transferência falhou.'
           }
+          if (Select-String -Path dist\selftest.txt -Pattern '^FALHOU:' -Quiet) {
+            throw 'Selftest de transferência registrou FALHOU no log.'
+          }
           $friend = Start-Process -FilePath $exe -ArgumentList '--friend-selftest' -WorkingDirectory (Resolve-Path dist).Path -Wait -PassThru -NoNewWindow
           if ($friend.ExitCode -ne 0) { exit $friend.ExitCode }
           if (-not (Select-String -Path dist\friend-selftest.txt -Pattern '^OK:' -Quiet)) {
@@ -74,12 +77,14 @@ jobs:
             Não precisa de Node, npm nem .NET instalado. Use apenas arquivos seus ou licenciados.
 
             Novidades:
-            - **Sala segura:** expira em 30 minutos, mostra o tempo restante, permite revogar e limita consultas anônimas.
-            - **Cancelar transferência:** interrompe envio ou download e pergunta se o parcial deve ser mantido para retomar ou apagado.
-            - **Histórico completo:** 30 registros com busca, Abrir pasta e Limpar histórico.
-            - **Amigos mais completos:** presença automática, apelido local e bloqueio — nada disso sai deste PC.
-            - **Vários arquivos por arraste:** solte vários arquivos/pastas juntos; um único convite reúne todos.
-            - **Testes de UI no repositório** e novidades exibidas em Atualizações na primeira execução após a atualização.
+            - **Motor P2P v0.4.0:** pipeline de 16 chunks, tamanho de chunk e workers adaptativos. Velocidade real medida, não simulada.
+            - **Hash em segundo plano** e manifesto v2 com verificação SHA-256 ponta a ponta.
+            - **QUIC com fallback TCP:** usa QUIC quando o sistema suporta e mantém TCP quando não suporta; STUN opcional e relay configurável.
+            - **Retomada reforçada:** flush antes de confirmar chunk, estado salvo a cada 2 chunks e verificação byte a byte.
+            - **Status técnico:** arquivo atual, velocidade suavizada, ETA, transporte, latência e diagnóstico copiável.
+            - **Selftests confiáveis:** parser STUN corrigido, teste STUN sintético e exit code que sinaliza falha de verdade.
+
+            Validação local: build limpo, suíte Node/UI completa e benchmark de 1 GiB em ~8,3 s (~123 MB/s) com hash conferido.
 
             O app atualiza sozinho: ao abrir, verifica esta release, baixa `FastSend.exe`,
             substitui o executável e relança automaticamente. O download só é instalado

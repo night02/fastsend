@@ -13,5 +13,10 @@ internal static class WhatsNew
         "• Vários arquivos/pastas soltos de uma vez por arraste.\n" +
         "• Histórico completo com busca, limpeza e Abrir pasta.\n" +
         "• Amigos com presença automática, apelido local e bloqueio.\n" +
-        "• Testes de interface incluídos no repositório.";
+        "• Motor P2P v0.4: pipeline de chunks, tamanho adaptativo e workers dinâmicos.\n" +
+        "• Hash em segundo plano e manifesto v2 com verificação SHA-256.\n" +
+        "• QUIC quando disponível, com fallback TCP automático; STUN opcional e relay configurável.\n" +
+        "• Retomada reforçada: flush por chunk e estado salvo a cada 2 chunks.\n" +
+        "• Velocidade suavizada, ETA e status com transporte, latência e diagnóstico copiável.\n" +
+        "• Selftests corrigidos: STUN sintético e exit code que falha de verdade quando há erro.";
 }
