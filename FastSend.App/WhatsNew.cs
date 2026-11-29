@@ -8,6 +8,9 @@ internal static class WhatsNew
 {
     public static string Text(string version) =>
         $"NOVIDADES NA v{version}\n\n" +
+        "• Interface remodelada (v0.5): navegação, cards, feedback visual e empty states mais claros.\n" +
+        "• Configurações organizadas: avançado e diagnóstico agora ficam em painel expansível.\n" +
+        "• Métricas honestas: transporte/RTT reais; itens não medidos mostram Não disponível.\n" +
         "• Sala com validade de 30 minutos, contagem regressiva e botão Revogar.\n" +
         "• Cancelar envio ou download com opção de apagar o parcial.\n" +
         "• Vários arquivos/pastas soltos de uma vez por arraste.\n" +

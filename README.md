@@ -42,7 +42,7 @@ O app não envia nada para servidores: a resolução de DDNS é apenas local, pa
 
 Repositório: **https://github.com/night02/fastsend**
 
-- Push de tag `v*` (ex.: `v0.4.3`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
+- Push de tag `v*` (ex.: `v0.5.0`) dispara `.github/workflows/release.yml`: instala .NET 10, publica o exe self-contained compactado, roda os selftests, gera `FastSend.exe.sha256` e anexa ambos na Release.
 - Ao abrir, o app consulta `https://api.github.com/repos/night02/fastsend/releases/latest`. Só instala se houver versão maior **e** o SHA-256 publicado conferir com o download.
 - Um atualizador destacado espera o app fechar, substitui o executável e relança. Se houver transferência ativa, a instalação espera terminar.
 - **Quem está na v0.3.0 ou v0.3.1 deve atualizar manualmente uma vez**: essas versões tinham um bug ao verificar o download com SHA-256. Baixe a v0.3.9 na Release e substitua o `FastSend.exe`. A correção do auto-install começou na v0.3.2 e continua nas versões atuais.
@@ -77,6 +77,10 @@ Release v0.3.7          → workflow OK, checksum publicado, arrastar e soltar n
 Release v0.3.8          → workflow OK, checksum publicado, rótulo do código na tela de Receber e auto-install v0.3.7 -> v0.3.8 validados
 Release v0.3.9          → workflow OK, checksum publicado, seis melhorias e auto-install v0.3.8 -> v0.3.9 validados
 Release v0.4.1          → redesign premium da UI WinForms, configurações/diagnóstico reais, histórico filtrável e scripts UI atualizados
+Release v0.4.2          → relay MVP (fallback opcional), convite FS- v2 compatível e wiring sender/receiver
+Release v0.4.3          → ajuste visual das configurações (altura responsiva e textos do relay/STUN)
+Redesign v0.5.0         → design system atualizado, avançado/diagnóstico expansível, métricas honestas e tooltips/empty states
+relay/node --test       → pareamento e pipe de bytes opacos (1/1)
 ```
 
 ## Amigos, QR e autorização de conexão

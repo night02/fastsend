@@ -359,6 +359,8 @@ internal sealed class MeterHost : Panel
 
 internal sealed class RoundedButton : Button
 {
+    private bool _pressed;
+
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int Radius { get; set; } = Design.RadiusSm;
 
@@ -372,50 +374,65 @@ internal sealed class RoundedButton : Button
     {
         FlatStyle = FlatStyle.Flat;
         FlatAppearance.BorderSize = 0;
+        FlatAppearance.MouseDownBackColor = Color.Transparent;
+        FlatAppearance.MouseOverBackColor = Color.Transparent;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                  ControlStyles.OptimizedDoubleBuffer, true);
         Font = Design.Ui(10.5f, FontStyle.Bold);
         Cursor = Cursors.Hand;
     }
 
+    protected override void OnMouseDown(MouseEventArgs mevent) { _pressed = true; Invalidate(); base.OnMouseDown(mevent); }
+    protected override void OnMouseUp(MouseEventArgs mevent) { _pressed = false; Invalidate(); base.OnMouseUp(mevent); }
+    protected override void OnMouseLeave(EventArgs e) { _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseEnter(EventArgs e) { Invalidate(); base.OnMouseEnter(e); }
+
     protected override void OnPaintBackground(PaintEventArgs e) { }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        using var canvas = new SolidBrush(Design.Panel);
-        e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using var canvas = new SolidBrush(Parent?.BackColor ?? Design.Panel);
+        e.Graphics.FillRectangle(canvas, ClientRectangle);
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
         using var path = UiShapes.RoundedRect(rect, Radius);
 
         if (!Enabled)
         {
-            using var disabled = new SolidBrush(Color.FromArgb(38, 46, 60));
+            using var disabled = new SolidBrush(Color.FromArgb(40, 50, 70));
             e.Graphics.FillPath(disabled, path);
+            using var disabledBorder = new Pen(Color.FromArgb(60, 70, 90));
+            e.Graphics.DrawPath(disabledBorder, path);
             TextRenderer.DrawText(e.Graphics, Text, Font, rect, Design.Faint,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
             return;
         }
 
-        var hover = ClientRectangle.Contains(PointToClient(MousePosition)) && Enabled;
+        var hover = ClientRectangle.Contains(PointToClient(MousePosition));
+        var pressShift = _pressed ? 1 : 0;
         if (Primary)
         {
-            using var brush = new LinearGradientBrush(rect,
-                hover ? Color.FromArgb(62, 156, 255) : Design.Primary,
-                hover ? Color.FromArgb(140, 86, 255) : Design.Secondary, LinearGradientMode.Horizontal);
+            var c1 = _pressed ? Design.AccentDeep : hover ? Color.FromArgb(52, 150, 255) : Design.Primary;
+            var c2 = _pressed ? Color.FromArgb(90, 45, 220) : hover ? Color.FromArgb(130, 78, 255) : Design.Secondary;
+            using var brush = new LinearGradientBrush(rect, c1, c2, LinearGradientMode.Horizontal);
             e.Graphics.FillPath(brush, path);
+            using var glow = new Pen(Color.FromArgb(hover ? 90 : 40, 255, 255, 255));
+            e.Graphics.DrawPath(glow, path);
         }
         else
         {
-            using var brush = new SolidBrush(hover ? Design.Panel3 : FillColor ?? Design.Panel2);
+            var fill = FillColor ?? Design.Panel2;
+            var bg = _pressed ? Design.Blend(fill, Color.Black, 0.15f) : hover ? Design.Panel3 : fill;
+            using var brush = new SolidBrush(bg);
             e.Graphics.FillPath(brush, path);
-            using var pen = new Pen(Design.Border);
+            using var pen = new Pen(hover ? Design.BorderFocus : Design.Border);
             e.Graphics.DrawPath(pen, path);
         }
 
         var fore = Primary ? Design.OnAccent : Design.Text;
-        TextRenderer.DrawText(e.Graphics, Text, Font, rect, fore,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        var textRect = new Rectangle(rect.X, rect.Y + pressShift, rect.Width, rect.Height);
+        TextRenderer.DrawText(e.Graphics, Text, Font, textRect, fore,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
     }
 }
 
@@ -454,15 +471,40 @@ internal sealed class AvatarCircle : Control
 
 internal sealed class ContactList : ListBox
 {
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string EmptyText { get; set; } = "Nenhum contato por aqui ainda.";
+
     public ContactList()
     {
         DrawMode = DrawMode.OwnerDrawFixed;
-        ItemHeight = 62;
+        ItemHeight = 68;
         IntegralHeight = false;
         BackColor = Design.Bg;
         ForeColor = Design.Text;
         BorderStyle = BorderStyle.None;
         Font = Design.Ui(10);
+        SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (Items.Count == 0 && !string.IsNullOrWhiteSpace(EmptyText))
+        {
+            TextRenderer.DrawText(e.Graphics, EmptyText, Design.Ui(10f), ClientRectangle, Design.Faint,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg == 0x000F && Items.Count == 0 && !string.IsNullOrWhiteSpace(EmptyText)) // WM_PAINT
+        {
+            using var g = Graphics.FromHwnd(Handle);
+            TextRenderer.DrawText(g, EmptyText, Design.Ui(10f), ClientRectangle, Design.Faint,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
     }
 
     protected override void OnDrawItem(DrawItemEventArgs e)
@@ -473,23 +515,30 @@ internal sealed class ContactList : ListBox
         e.DrawBackground();
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var row = new Rectangle(e.Bounds.X + 3, e.Bounds.Y + 3, e.Bounds.Width - 6, e.Bounds.Height - 6);
+        var row = new Rectangle(e.Bounds.X + 4, e.Bounds.Y + 3, e.Bounds.Width - 8, e.Bounds.Height - 6);
+        var selected = (e.State & DrawItemState.Selected) != 0;
 
-        if ((e.State & DrawItemState.Selected) != 0)
+        using (var path = UiShapes.RoundedRect(row, 12))
         {
-            using var selected = new SolidBrush(Design.Panel2);
-            using var path = UiShapes.RoundedRect(row, 10);
-            g.FillPath(selected, path);
-            using var marker = new SolidBrush(Design.Accent);
-            g.FillRectangle(marker, row.X, row.Y + 8, 3, row.Height - 16);
+            using var fill = new SolidBrush(selected ? Color.FromArgb(48, 22, 133, 255) : Design.Panel);
+            g.FillPath(fill, path);
+            using var border = new Pen(selected ? Color.FromArgb(110, Design.Primary) : Design.BorderSoft);
+            g.DrawPath(border, path);
+        }
+        if (selected)
+        {
+            using var marker = new SolidBrush(Design.Primary);
+            g.FillRectangle(marker, row.X + 1, row.Y + 12, 3, row.Height - 24);
         }
 
         var color = Design.ColorFromHex(contact.AvatarColor);
-        var avatarRect = new Rectangle(row.X + 9, row.Y + 9, 40, 40);
-        using var avatarPath = new GraphicsPath();
-        avatarPath.AddEllipse(avatarRect);
-        using var avatarBrush = new LinearGradientBrush(avatarRect, color, Design.Panel3, LinearGradientMode.ForwardDiagonal);
-        g.FillPath(avatarBrush, avatarPath);
+        var avatarRect = new Rectangle(row.X + 12, row.Y + 11, 42, 42);
+        using (var avatarPath = new GraphicsPath())
+        {
+            avatarPath.AddEllipse(avatarRect);
+            using var avatarBrush = new LinearGradientBrush(avatarRect, color, Design.Blend(color, Design.Secondary, 0.45f), LinearGradientMode.ForwardDiagonal);
+            g.FillPath(avatarBrush, avatarPath);
+        }
 
         var initials = string.Concat(contact.DisplayName.Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Take(2).Select(p => char.ToUpperInvariant(p[0])));
@@ -497,26 +546,37 @@ internal sealed class ContactList : ListBox
         TextRenderer.DrawText(g, initials, Design.Ui(11, FontStyle.Bold), avatarRect, Color.White,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
-        var textX = avatarRect.Right + 13;
+        var textX = avatarRect.Right + 14;
+        var statusW = 110;
         TextRenderer.DrawText(g, contact.DisplayName + (contact.Blocked ? " (bloqueado)" : ""), Design.Ui(11, FontStyle.Bold),
-            new Rectangle(textX, row.Y + 8, row.Width - 100, 22), Design.TextStrong,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, ProfileStore.ShortId(contact.Id), Design.Mono(9),
-            new Rectangle(textX, row.Y + 31, row.Width - 100, 18), Design.Muted,
+            new Rectangle(textX, row.Y + 10, row.Width - textX - statusW, 22), Design.TextStrong,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, ProfileStore.ShortId(contact.Id), Design.Mono(8.8f),
+            new Rectangle(textX, row.Y + 34, row.Width - textX - statusW, 18), Design.Muted,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
 
         var (status, statusColor) = contact.Blocked
-            ? ("● bloqueado", Design.Danger)
+            ? ("bloqueado", Design.Danger)
             : contact.Online == true
-                ? ("● online", Design.Success)
+                ? ("online", Design.Success)
                 : contact.Online == false
-                    ? ("● offline", Design.Muted)
+                    ? ("offline", Design.Muted)
                     : contact.Endpoints.Count > 0
-                        ? ("● pronto", Design.Success)
-                        : ("● sem endereço", Design.Warn);
-        TextRenderer.DrawText(g, status, Design.Ui(9),
-            new Rectangle(row.Right - 96, row.Y + 20, 88, 22), statusColor,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPadding);
+                        ? ("pronto", Design.Success)
+                        : ("sem endereço", Design.Warn);
+        var pill = new Rectangle(row.Right - statusW + 6, row.Y + 22, statusW - 18, 24);
+        using (var pillPath = UiShapes.RoundedRect(pill, 12))
+        using (var pillBg = new SolidBrush(Color.FromArgb(40, statusColor)))
+        using (var pillBorder = new Pen(Color.FromArgb(90, statusColor)))
+        {
+            g.FillPath(pillBg, pillPath);
+            g.DrawPath(pillBorder, pillPath);
+        }
+        using var dot = new SolidBrush(statusColor);
+        g.FillEllipse(dot, pill.X + 8, pill.Y + 8, 7, 7);
+        TextRenderer.DrawText(g, status, Design.Ui(8.8f, FontStyle.Bold),
+            new Rectangle(pill.X + 18, pill.Y, pill.Width - 22, pill.Height), statusColor,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
     }
 }
 
@@ -557,11 +617,11 @@ internal sealed class CardHead : Control
     public CardHead()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
-                 ControlStyles.OptimizedDoubleBuffer, true);
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         BackColor = Design.Panel;
         ForeColor = Design.Text;
-        Font = Design.Ui(12.5f, FontStyle.Bold);
-        Size = new Size(600, 58);
+        Font = Design.Ui(13f, FontStyle.Bold);
+        Size = new Size(600, 64);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e) { }
@@ -574,29 +634,33 @@ internal sealed class CardHead : Control
 
         if (Index.Length > 0)
         {
-            var badge = new Rectangle(20, 14, 30, 30);
-            using var path = UiShapes.RoundedRect(badge, 8);
+            var badge = new Rectangle(20, 16, 32, 32);
+            using var path = UiShapes.RoundedRect(badge, 9);
             using var fill = new LinearGradientBrush(badge, Design.Primary, Design.Secondary, LinearGradientMode.ForwardDiagonal);
             e.Graphics.FillPath(fill, path);
             TextRenderer.DrawText(e.Graphics, Index, Design.Ui(9.5f, FontStyle.Bold), badge,
                 Design.OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
 
-        var textX = Index.Length > 0 ? 60 : 20;
-        var titleWidth = Math.Max(80, Width - textX - 180);
+        var textX = Index.Length > 0 ? 64 : 20;
+        var metaW = Meta.Length > 0 ? 170 : 0;
+        var titleWidth = Math.Max(80, Width - textX - metaW - 16);
         TextRenderer.DrawText(e.Graphics, Title, Font,
-            new Rectangle(textX, 10, titleWidth, 22), Design.TextStrong,
+            new Rectangle(textX, 12, titleWidth, 24), Design.TextStrong,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         TextRenderer.DrawText(e.Graphics, Subtitle, Design.Ui(9.5f),
-            new Rectangle(textX, 32, titleWidth, 18), Design.Muted,
+            new Rectangle(textX, 36, titleWidth, 18), Design.Muted,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
 
         if (Meta.Length > 0)
         {
-            TextRenderer.DrawText(e.Graphics, Meta, Design.Mono(9, FontStyle.Bold),
-                new Rectangle(Width - 180, 18, 160, 24), Design.Primary,
+            TextRenderer.DrawText(e.Graphics, Meta, Design.Mono(8.5f, FontStyle.Bold),
+                new Rectangle(Width - metaW - 16, 20, metaW, 24), Design.Primary,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         }
+
+        using var line = new Pen(Color.FromArgb(40, 80, 110, 150));
+        e.Graphics.DrawLine(line, 20, Height - 1, Width - 20, Height - 1);
     }
 }
 
@@ -623,8 +687,16 @@ internal class DarkInput : TextBox
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
         using var path = UiShapes.RoundedRect(rect, Design.RadiusSm);
-        using var pen = new Pen(!Enabled ? Design.Faint : Focused ? Design.Accent : Design.Border, 1.4f);
+        var borderColor = !Enabled ? Color.FromArgb(60, 70, 90) : Focused ? Design.BorderFocus : Design.Border;
+        using var pen = new Pen(borderColor, Focused ? 1.6f : 1.2f);
         g.DrawPath(pen, path);
+        if (Focused)
+        {
+            using var glow = new Pen(Color.FromArgb(35, Design.Primary));
+            var inner = new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2);
+            using var innerPath = UiShapes.RoundedRect(inner, Math.Max(1, Design.RadiusSm - 1));
+            g.DrawPath(glow, innerPath);
+        }
     }
 }
 
@@ -755,28 +827,37 @@ internal sealed class DropInput : DarkInput
 internal sealed class WindowButton : Control
 {
     private bool _hover;
+    private bool _pressed;
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool DangerHover { get; set; }
 
     public WindowButton()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                  ControlStyles.OptimizedDoubleBuffer, true);
         SetStyle(ControlStyles.Selectable, false);
-        BackColor = Design.BgSoft;
+        BackColor = Design.Background;
         ForeColor = Design.Muted;
-        Font = Design.Ui(16);
+        Font = Design.Ui(14);
         Cursor = Cursors.Hand;
     }
 
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { _pressed = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
 
     protected override void OnPaintBackground(PaintEventArgs e) { }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        using var brush = new SolidBrush(_hover ? Design.Panel2 : BackColor);
+        var bg = !_hover ? BackColor : DangerHover ? Color.FromArgb(180, 60, 70) : Design.Panel2;
+        if (_pressed) bg = DangerHover ? Color.FromArgb(150, 40, 50) : Design.Panel3;
+        using var brush = new SolidBrush(bg);
         e.Graphics.FillRectangle(brush, ClientRectangle);
-        TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ForeColor,
+        var fore = _hover && DangerHover ? Color.White : _hover ? Design.TextStrong : ForeColor;
+        TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, fore,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 }

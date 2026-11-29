@@ -77,13 +77,14 @@ jobs:
             Não precisa de Node, npm nem .NET instalado. Use apenas arquivos seus ou licenciados.
 
             Novidades:
-            - **Relay MVP (fallback opcional):** novo servidor `fastsend/relay` para pareamento por sessão e pipe de bytes opacos; cliente FastSend tenta direto e pode cair para relay configurado.
-            - **Convite FS- v2 compatível:** suporta metadados opcionais de relay/sessão; mantém compatibilidade com convites v1.
-            - **Sender/Receiver com relay:** host pode aguardar conexão outbound via relay e receiver usa relay no controle/workers quando necessário.
-            - **Configurações/diagnóstico:** URL do relay, toggle e STUN expostos nas configurações/diagnóstico com estado real.
-            - **Compatibilidade preservada:** FS-/FSF-, salas, amigos, DPAPI, AES-GCM/HKDF, SHA-256, retomada/cancelamento e CLI mantidos.
+            - **Redesign v0.5.0:** UI mais clara e profissional — Home/Dashboard, Transferências, Amigos, Histórico, Configurações e Sobre com cards, tooltips, estados vazios e feedback visual consistente.
+            - **Configurações enxutas:** opções avançadas e diagnóstico real agora ficam em painel expansível; nada de campos simulados.
+            - **Métricas honestas:** transporte e RTT reais; NAT, perda, workers e upload/download exibem "Não disponível" quando o motor não mede.
+            - **Relay MVP (fallback opcional):** `fastsend/relay` pareia por sessão e transporta bytes opacos; a criptografia ponta-a-ponta do FastSend continua intacta.
+            - **Convite FS- v2 compatível:** metadados opcionais de relay/sessão, compatíveis com convites v1.
+            - **Compatibilidade preservada:** FS-/FSF-, salas, amigos, DPAPI, AES-128-GCM/HKDF-SHA256, SHA-256, pausa/retomada/cancelar, histórico e CLI mantidos.
 
-            Validação local: build limpo, suíte Node/UI completa e benchmark de 1 GiB em ~8,3 s (~123 MB/s) com hash conferido.
+            Validação local: build Release, suíte Node (6/6), relay (1/1) e selftests do executável antes da publicação.
 
             O app atualiza sozinho: ao abrir, verifica esta release, baixa `FastSend.exe`,
             substitui o executável e relança automaticamente. O download só é instalado
