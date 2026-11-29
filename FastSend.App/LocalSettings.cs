@@ -11,7 +11,11 @@ internal sealed record TransferHistoryItem(
     bool Success,
     DateTime At,
     string? Peer,
-    string? Path = null);
+    string? Path = null,
+    string? Duration = null,
+    string? AvgSpeed = null,
+    string? Sha256 = null,
+    string? StatusDetail = null);
 
 /// <summary>
 /// Preferências e pequenos estados locais que não são segredos: endpoint
@@ -24,6 +28,13 @@ internal sealed class LocalSettings
     public string PublicHost { get; set; } = "";
     public int SpeedLimitMb { get; set; }
     public string? LastSeenVersion { get; set; }
+    public string? DownloadDir { get; set; }
+    public bool AutoCheckUpdates { get; set; } = true;
+    public bool MinimizeToTray { get; set; } = true;
+    public bool NotifyOnComplete { get; set; } = true;
+    public bool OverwriteDefault { get; set; }
+    public bool StartWithWindows { get; set; }
+    public bool StartMinimized { get; set; } = true;
     public List<PendingFriendRequest> PendingRequests { get; set; } = new();
     public List<TransferHistoryItem> History { get; set; } = new();
 
@@ -45,6 +56,13 @@ internal sealed class LocalSettings
             settings.PublicHost = dto.PublicHost ?? "";
             settings.SpeedLimitMb = Math.Clamp(dto.SpeedLimitMb, 0, 1024);
             settings.LastSeenVersion = string.IsNullOrWhiteSpace(dto.LastSeenVersion) ? null : dto.LastSeenVersion.Trim();
+            settings.DownloadDir = string.IsNullOrWhiteSpace(dto.DownloadDir) ? null : dto.DownloadDir.Trim();
+            settings.AutoCheckUpdates = dto.AutoCheckUpdates ?? true;
+            settings.MinimizeToTray = dto.MinimizeToTray ?? true;
+            settings.NotifyOnComplete = dto.NotifyOnComplete ?? true;
+            settings.OverwriteDefault = dto.OverwriteDefault;
+            settings.StartWithWindows = dto.StartWithWindows;
+            settings.StartMinimized = dto.StartMinimized ?? true;
             settings.PendingRequests = (dto.Pending ?? new List<PendingDto>())
                 .Where(p => !string.IsNullOrWhiteSpace(p.Code) && p.ExpiresAt > DateTime.UtcNow)
                 .Select(p => new PendingFriendRequest(p.Code!, p.Name ?? "Amigo", p.ExpiresAt))
@@ -53,7 +71,8 @@ internal sealed class LocalSettings
                 .OrderByDescending(h => h.At)
                 .Take(30)
                 .Select(h => new TransferHistoryItem(
-                    h.Direction ?? "send", h.Name ?? "—", h.Bytes, h.Success, h.At, h.Peer, h.Path))
+                    h.Direction ?? "send", h.Name ?? "—", h.Bytes, h.Success, h.At, h.Peer, h.Path,
+                    h.Duration, h.AvgSpeed, h.Sha256, h.StatusDetail))
                 .ToList();
         }
         catch (Exception ex)
@@ -72,6 +91,13 @@ internal sealed class LocalSettings
                 PublicHost = PublicHost,
                 SpeedLimitMb = SpeedLimitMb,
                 LastSeenVersion = LastSeenVersion,
+                DownloadDir = DownloadDir,
+                AutoCheckUpdates = AutoCheckUpdates,
+                MinimizeToTray = MinimizeToTray,
+                NotifyOnComplete = NotifyOnComplete,
+                OverwriteDefault = OverwriteDefault,
+                StartWithWindows = StartWithWindows,
+                StartMinimized = StartMinimized,
                 Pending = PendingRequests
                     .Where(p => p.ExpiresAt > DateTime.UtcNow)
                     .Select(p => new PendingDto { Code = p.Code, Name = p.Name, ExpiresAt = p.ExpiresAt })
@@ -88,6 +114,10 @@ internal sealed class LocalSettings
                         At = h.At,
                         Peer = h.Peer,
                         Path = h.Path,
+                        Duration = h.Duration,
+                        AvgSpeed = h.AvgSpeed,
+                        Sha256 = h.Sha256,
+                        StatusDetail = h.StatusDetail,
                     })
                     .ToList(),
             };
@@ -142,6 +172,13 @@ internal sealed class LocalSettings
         public string? PublicHost { get; set; }
         public int SpeedLimitMb { get; set; }
         public string? LastSeenVersion { get; set; }
+        public string? DownloadDir { get; set; }
+        public bool? AutoCheckUpdates { get; set; }
+        public bool? MinimizeToTray { get; set; }
+        public bool? NotifyOnComplete { get; set; }
+        public bool OverwriteDefault { get; set; }
+        public bool StartWithWindows { get; set; }
+        public bool? StartMinimized { get; set; }
         public List<PendingDto>? Pending { get; set; }
         public List<HistoryDto>? History { get; set; }
     }
@@ -162,5 +199,9 @@ internal sealed class LocalSettings
         public DateTime At { get; set; }
         public string? Peer { get; set; }
         public string? Path { get; set; }
+        public string? Duration { get; set; }
+        public string? AvgSpeed { get; set; }
+        public string? Sha256 { get; set; }
+        public string? StatusDetail { get; set; }
     }
 }

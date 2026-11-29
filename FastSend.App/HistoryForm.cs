@@ -149,9 +149,13 @@ internal sealed class HistoryForm : Form
         TextRenderer.DrawText(g, item.Name, Design.Ui(11, FontStyle.Bold),
             new Rectangle(row.X + 46, row.Y + 5, row.Width - 250, 22), Design.TextStrong,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, $"{item.At:dd/MM/yyyy HH:mm}  ·  {FormatBytes(item.Bytes)}  ·  {(item.Success ? "concluído" : "falhou")}",
+        var detail = $"{item.At:dd/MM/yyyy HH:mm}  ·  {FormatBytes(item.Bytes)}  ·  {(item.Success ? "concluído" : "falhou")}" +
+                     (string.IsNullOrWhiteSpace(item.Duration) ? "" : $"  ·  {item.Duration}") +
+                     (string.IsNullOrWhiteSpace(item.AvgSpeed) ? "" : $"  ·  {item.AvgSpeed}") +
+                     (string.IsNullOrWhiteSpace(item.StatusDetail) ? "" : $"  ·  {item.StatusDetail}");
+        TextRenderer.DrawText(g, detail,
             Design.Ui(9.5f), new Rectangle(row.X + 46, row.Y + 28, row.Width - 250, 18), Design.Muted,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
     }
 
     private void OpenFolder()

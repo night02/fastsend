@@ -64,6 +64,8 @@ function Invoke-ByName($scope, $name) {
 Start-Sleep -Milliseconds 600
 Update-Windows
 [UiFullMouse]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
+try { Invoke-ByName ([System.Windows.Automation.TreeScope]::Descendants) 'Transferências' } catch { }
+Start-Sleep -Milliseconds 400
 Invoke-ByName ([System.Windows.Automation.TreeScope]::Descendants) 'Escolher pasta'
 Start-Sleep -Milliseconds 600
 

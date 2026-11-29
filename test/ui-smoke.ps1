@@ -34,24 +34,26 @@ function Click([int]$x, [int]$y) {
   Start-Sleep -Milliseconds 700
 }
 
-$sections = @(
-  @{ Name = 'enviar'; Y = 134 },
-  @{ Name = 'receber'; Y = 196 },
-  @{ Name = 'amigos'; Y = 258 },
-  @{ Name = 'perfil'; Y = 370 },
-  @{ Name = 'atualizacoes'; Y = 438 }
-)
-
-foreach ($s in $sections) {
-  Click ($r.Left + 112) ($r.Top + $s.Y)
-  $proc.Refresh()
-  if ($proc.HasExited) { throw "App fechou ao abrir $($s.Name)." }
-  "secao=$($s.Name) viva=$(-not $proc.HasExited)"
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+function Click-Name([string]$name) {
+  $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+  $el = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+  if ($null -eq $el) { throw "Elemento não encontrado: $name" }
+  $b = $el.Current.BoundingRectangle
+  Click ([int]($b.Left + $b.Width / 2)) ([int]($b.Top + $b.Height / 2))
 }
 
-# Volta para Enviar e confere o botão principal pelo nome (UIAutomation somente leitura).
-Click ($r.Left + 112) ($r.Top + 134)
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$sections = @('Início','Transferências','Amigos','Histórico','Configurações','Sobre')
+foreach ($name in $sections) {
+  Click-Name $name
+  $proc.Refresh()
+  if ($proc.HasExited) { throw "App fechou ao abrir $name." }
+  "secao=$name viva=$(-not $proc.HasExited)"
+}
+
+# Volta para Transferências e confere o botão principal pelo nome.
+Click-Name 'Transferências'
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
 $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Criar convite e hospedar')
 $button = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
@@ -69,9 +71,10 @@ public class UiMove {
 [UiMove]::MoveWindow($proc.MainWindowHandle, 80, 60, 1024, 680, $true) | Out-Null
 Start-Sleep -Seconds 2
 [UiSmoke]::GetWindowRect($proc.MainWindowHandle, [ref]$r) | Out-Null
-foreach ($s in $sections) {
-  Click ($r.Left + 112) ($r.Top + $s.Y)
-  if ($proc.HasExited) { throw "App fechou no resize em $($s.Name)." }
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+foreach ($name in $sections) {
+  Click-Name $name
+  if ($proc.HasExited) { throw "App fechou no resize em $name." }
 }
 "resize=OK"
 

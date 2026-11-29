@@ -36,6 +36,15 @@ $r = New-Object DropTest+RECT
 [DropTest]::GetWindowRect($proc.MainWindowHandle, [ref]$r) | Out-Null
 "window=$($r.Left),$($r.Top)"
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+# Redesign: ir para Transferências > Enviar para testar o campo de origem do envio.
+$navCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Transferências')
+$nav = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $navCond)
+if ($nav) { $nb=$nav.Current.BoundingRectangle; [DropTest]::SetCursorPos([int]($nb.Left+$nb.Width/2),[int]($nb.Top+$nb.Height/2))|Out-Null; [DropTest]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero); [DropTest]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 400 }
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+$sendCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Enviar')
+$sendBtn = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $sendCond)
+if ($sendBtn) { $sb=$sendBtn.Current.BoundingRectangle; [DropTest]::SetCursorPos([int]($sb.Left+$sb.Width/2),[int]($sb.Top+$sb.Height/2))|Out-Null; [DropTest]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero); [DropTest]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 300 }
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
 $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
 $edits = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
 $target = $null
@@ -44,8 +53,8 @@ foreach ($e in $edits) {
   $x = [int]($b.Left - $r.Left)
   $y = [int]($b.Top - $r.Top)
   "edit: $x,$y $([int]$b.Width)x$([int]$b.Height) hwnd=$($e.Current.NativeWindowHandle) name=$($e.Current.Name)"
-  # Campo de origem (Enviar): faixa larga do card, sem depender de coordenada exata.
-  if ($x -gt 240 -and $x -lt 400 -and $y -gt 230 -and $y -lt 320 -and $b.Width -ge 600) { $target = $e; break }
+  # Campo de origem (Enviar): cue/nome ou faixa do card de envio.
+  if ($e.Current.Name -eq 'Arraste a pasta ou o arquivo aqui' -or ($x -gt 220 -and $x -lt 520 -and $y -gt 200 -and $y -lt 520 -and $b.Width -ge 500 -and $b.Height -le 60)) { $target = $e; break }
 }
 if ($null -eq $target) { throw "Campo de origem não encontrado." }
 $hwnd = [IntPtr]$target.Current.NativeWindowHandle
@@ -74,11 +83,21 @@ $value = $target.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pat
 "esperado=$payload"
 "ok=$($value -eq $payload)"
 
-# Navega para Receber usando a mesma posição relativa da barra lateral dos outros testes.
-[DropTest]::SetCursorPos(($r.Left + 112), ($r.Top + 196)) | Out-Null
-[DropTest]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-[DropTest]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
-Start-Sleep -Milliseconds 500
+# Navega para Receber/Transferências.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$rootNav = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+$navCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Transferências')
+$nav = $rootNav.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $navCond)
+if ($nav) {
+  $nb = $nav.Current.BoundingRectangle
+  [DropTest]::SetCursorPos([int]($nb.Left + $nb.Width/2), [int]($nb.Top + $nb.Height/2)) | Out-Null
+  [DropTest]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero); [DropTest]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 500
+  $rootNav = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+  $recvCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Receber')
+  $recv = $rootNav.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $recvCond)
+  if ($recv) { $rb=$recv.Current.BoundingRectangle; [DropTest]::SetCursorPos([int]($rb.Left+$rb.Width/2),[int]($rb.Top+$rb.Height/2))|Out-Null; [DropTest]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero); [DropTest]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 500 }
+}
 $root2 = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
 $edits2 = $root2.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
 $dest = $null

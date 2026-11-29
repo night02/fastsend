@@ -59,12 +59,17 @@ foreach ($w in $topWindows) {
 }
 if (-not $win) { Write-Output 'MAIN_WINDOW_NOT_FOUND'; exit 1 }
 
-# Rótulo atual do botão na seção Enviar (o texto antigo "Criar convite..." não é usado aqui).
+[UiClickMouse]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
+# Navega para Transferências (redesign) antes de procurar o botão.
+$navCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Transferências')
+$nav = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $navCond)
+if ($nav) { Click-Element $nav; Start-Sleep -Milliseconds 500 }
+
+# Rótulo atual do botão na seção Enviar.
 $btnCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Escolher pasta')
 $btn = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $btnCond)
 if (-not $btn) { Write-Output 'BUTTON_NOT_FOUND'; exit 1 }
 
-[UiClickMouse]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
 Click-Element $btn
 Start-Sleep -Seconds 2
 $topWindows = Get-TopWindows $proc.Id

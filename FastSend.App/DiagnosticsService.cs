@@ -20,6 +20,9 @@ internal static class DiagnosticsService
         sb.AppendLine($"tailscale: {(net.TailscaleDetected ? "sim" : "não")} ({net.TailscaleIp})");
         sb.AppendLine($"ip privado: {(net.HasPrivate ? "sim" : "não")} · ip público: {(net.HasPublic ? "sim" : "não")}");
         sb.AppendLine($"endpoint público/ddns configurado: {(string.IsNullOrWhiteSpace(settings.PublicHost) ? "não" : "sim")}");
+        sb.AppendLine($"quic: {(NetHelpers.IsQuicSupported ? "suportado" : "não suportado")} · tcp: disponível");
+        sb.AppendLine($"nat: não disponível · perda de pacotes: não disponível · upload/download: não disponível");
+        sb.AppendLine($"relay: não configurado · workers ativos: não disponível");
         sb.AppendLine($"contatos: {store.Contacts.Count} · convites ativos: {store.InviteTokens.Count}");
         sb.AppendLine($"pedidos pendentes: {settings.PendingRequests.Count} · histórico: {settings.History.Count}");
         sb.AppendLine($"rede: {net.Summary}");

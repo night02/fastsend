@@ -79,22 +79,20 @@ internal sealed class ContentHost : Panel
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                  ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        BackColor = Design.Bg;
+        BackColor = Design.Background;
     }
 
     protected override void OnPaintBackground(PaintEventArgs e) { }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        using var baseBrush = new SolidBrush(Design.Bg);
+        using var baseBrush = new SolidBrush(Design.Background);
         e.Graphics.FillRectangle(baseBrush, ClientRectangle);
-
-        using var grid = new Pen(Color.FromArgb(8, 255, 255, 255));
-        for (var x = 28; x < Width; x += 32) e.Graphics.DrawLine(grid, x, 0, x, Height);
-        for (var y = 28; y < Height; y += 32) e.Graphics.DrawLine(grid, 0, y, Width, y);
-
-        using var edge = new Pen(Design.Border);
-        e.Graphics.DrawLine(edge, 0, 0, 0, Height);
+        using var glow = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(1, Width), 220), Color.FromArgb(24, Design.Primary), Color.FromArgb(0, Design.Background), LinearGradientMode.Vertical);
+        e.Graphics.FillRectangle(glow, 0, 0, Width, 220);
+        using var grid = new Pen(Color.FromArgb(10, 120, 160, 255));
+        for (var x = 24; x < Width; x += 36) e.Graphics.DrawLine(grid, x, 0, x, Math.Min(Height, 260));
+        for (var y = 24; y < Math.Min(Height, 260); y += 36) e.Graphics.DrawLine(grid, 0, y, Width, y);
     }
 }
 
@@ -104,19 +102,19 @@ internal sealed class SidebarHost : Panel
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                  ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        BackColor = Design.BgSoft;
+        BackColor = Design.Sidebar;
     }
 
     protected override void OnPaintBackground(PaintEventArgs e) { }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        using var brush = new SolidBrush(Design.BgSoft);
+        using var brush = new SolidBrush(Design.Sidebar);
         e.Graphics.FillRectangle(brush, ClientRectangle);
-        using var pen = new Pen(Design.Border);
+        using var pen = new Pen(Design.BorderSoft);
         e.Graphics.DrawLine(pen, Width - 1, 0, Width - 1, Height - 1);
-        using var accent = new SolidBrush(Design.Accent);
-        e.Graphics.FillRectangle(accent, Width - 2, 0, 2, 64);
+        using var accent = new LinearGradientBrush(new Rectangle(Width - 2, 0, 2, Height), Design.Primary, Design.Secondary, LinearGradientMode.Vertical);
+        e.Graphics.FillRectangle(accent, Width - 2, 0, 2, Height);
     }
 }
 
@@ -139,7 +137,7 @@ internal sealed class BrandMark : Control
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
         using var path = UiShapes.RoundedRect(rect, 11);
         using var brush = new LinearGradientBrush(
-            rect, Design.Accent, Design.AccentDeep, LinearGradientMode.ForwardDiagonal);
+            rect, Design.Primary, Design.Secondary, LinearGradientMode.ForwardDiagonal);
         e.Graphics.FillPath(brush, path);
 
         using var font = Design.Ui(18, FontStyle.Bold);
@@ -148,7 +146,7 @@ internal sealed class BrandMark : Control
     }
 }
 
-internal enum NavGlyph { Send, Receive, Friends, Profile, Update }
+internal enum NavGlyph { Home, Transfers, Friends, History, Settings, About, Send, Receive, Profile, Update }
 
 internal sealed class NavButton : Button
 {
@@ -178,42 +176,42 @@ internal sealed class NavButton : Button
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        using var canvas = new SolidBrush(Design.BgSoft);
+        using var canvas = new SolidBrush(Design.Sidebar);
         e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
         var hover = ClientRectangle.Contains(PointToClient(MousePosition)) && Enabled;
 
-        using var path = UiShapes.RoundedRect(rect, 9);
+        using var path = UiShapes.RoundedRect(rect, 10);
         if (Active)
         {
-            using var fill = new SolidBrush(Design.Panel2);
+            using var fill = new LinearGradientBrush(rect, Color.FromArgb(52, 22, 133, 255), Color.FromArgb(28, 113, 59, 255), LinearGradientMode.Horizontal);
             e.Graphics.FillPath(fill, path);
-            using var border = new Pen(Color.FromArgb(70, 200, 255, 61));
+            using var border = new Pen(Color.FromArgb(90, Design.Primary));
             e.Graphics.DrawPath(border, path);
-            using var bar = new SolidBrush(Design.Accent);
-            e.Graphics.FillRectangle(bar, 0, 8, 3, Height - 16);
+            using var bar = new SolidBrush(Design.Primary);
+            e.Graphics.FillRectangle(bar, 0, 10, 3, Height - 20);
         }
         else if (hover)
         {
-            using var fill = new SolidBrush(Design.Panel);
+            using var fill = new SolidBrush(Color.FromArgb(40, Design.Panel3));
             e.Graphics.FillPath(fill, path);
         }
 
         var fore = !Enabled ? Design.Faint : Active ? Design.TextStrong : Design.Muted;
-        var iconColor = !Enabled ? Design.Faint : Active ? Design.Accent : Design.Faint;
-        var iconBox = new Rectangle(15, (Height - 26) / 2, 26, 26);
+        var iconColor = !Enabled ? Design.Faint : Active ? Design.Primary : Design.Faint;
+        var iconBox = new Rectangle(14, (Height - 26) / 2, 26, 26);
         DrawGlyph(e.Graphics, iconBox, iconColor);
 
         TextRenderer.DrawText(e.Graphics, Text, Font,
-            new Rectangle(52, 0, Width - 58, Height), fore,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+            new Rectangle(50, 0, Width - 56, Height), fore,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
 
-        if (Index.Length > 0)
+        if (!string.IsNullOrWhiteSpace(Index))
         {
             TextRenderer.DrawText(e.Graphics, Index, Design.Mono(8, FontStyle.Bold),
                 new Rectangle(Width - 34, 0, 26, Height),
-                Active ? Design.Accent : Design.Faint,
+                Active ? Design.Primary : Design.Faint,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPadding);
         }
     }
@@ -226,38 +224,43 @@ internal sealed class NavButton : Button
 
         switch (Glyph)
         {
+            case NavGlyph.Home:
+                g.DrawLines(pen, new[] { new Point(cx - 8, cy), new Point(cx, cy - 8), new Point(cx + 8, cy), new Point(cx + 6, cy + 8), new Point(cx - 6, cy + 8), new Point(cx - 8, cy) });
+                g.DrawLine(pen, cx - 2, cy + 8, cx - 2, cy + 3); g.DrawLine(pen, cx + 2, cy + 8, cx + 2, cy + 3); g.DrawLine(pen, cx - 2, cy + 3, cx + 2, cy + 3);
+                break;
+            case NavGlyph.Transfers:
             case NavGlyph.Send:
-                g.DrawLines(pen, new[]
-                {
-                    new Point(cx - 7, cy + 7), new Point(cx + 7, cy - 7),
-                    new Point(cx + 7, cy - 7), new Point(cx + 1, cy - 7),
-                    new Point(cx + 7, cy - 7), new Point(cx + 7, cy - 1),
-                });
+                g.DrawLines(pen, new[] { new Point(cx - 7, cy + 7), new Point(cx + 7, cy - 7), new Point(cx + 1, cy - 7), new Point(cx + 7, cy - 7), new Point(cx + 7, cy - 1) });
+                g.DrawLines(pen, new[] { new Point(cx - 8, cy - 2), new Point(cx - 2, cy - 8), new Point(cx - 8, cy - 8), new Point(cx - 8, cy - 2), new Point(cx - 2, cy - 2) });
                 break;
             case NavGlyph.Receive:
-                g.DrawLines(pen, new[]
-                {
-                    new Point(cx + 7, cy - 7), new Point(cx - 7, cy + 7),
-                    new Point(cx - 7, cy + 7), new Point(cx - 1, cy + 7),
-                    new Point(cx - 7, cy + 7), new Point(cx - 7, cy + 1),
-                });
+                g.DrawLines(pen, new[] { new Point(cx + 7, cy - 7), new Point(cx - 7, cy + 7), new Point(cx - 1, cy + 7), new Point(cx - 7, cy + 7), new Point(cx - 7, cy + 1) });
                 break;
             case NavGlyph.Friends:
                 g.DrawEllipse(pen, cx - 10, cy - 7, 10, 10);
                 g.DrawEllipse(pen, cx + 1, cy - 7, 10, 10);
                 g.DrawArc(pen, cx - 13, cy + 1, 26, 14, 190, 160);
                 break;
+            case NavGlyph.History:
+                g.DrawEllipse(pen, cx - 8, cy - 8, 16, 16);
+                g.DrawLines(pen, new[] { new Point(cx, cy - 4), new Point(cx, cy), new Point(cx + 4, cy + 2) });
+                break;
+            case NavGlyph.Settings:
+                g.DrawEllipse(pen, cx - 3, cy - 3, 6, 6);
+                g.DrawRectangle(pen, cx - 8, cy - 8, 16, 16);
+                break;
+            case NavGlyph.About:
+                g.DrawEllipse(pen, cx - 8, cy - 8, 16, 16);
+                g.DrawLine(pen, cx, cy - 1, cx, cy + 5);
+                using (var dot = new SolidBrush(color)) g.FillEllipse(dot, cx - 1, cy - 5, 3, 3);
+                break;
             case NavGlyph.Profile:
-                g.DrawEllipse(pen, cx - 7, cy - 9, 14, 14);
-                g.DrawArc(pen, cx - 11, cy - 2, 22, 22, 15, 150);
+                g.DrawEllipse(pen, cx - 6, cy - 9, 12, 12);
+                g.DrawArc(pen, cx - 10, cy - 1, 20, 20, 15, 150);
                 break;
             case NavGlyph.Update:
-                g.DrawArc(pen, cx - 9, cy - 9, 18, 18, 35, 285);
-                g.DrawLines(pen, new[]
-                {
-                    new Point(cx + 9, cy - 8), new Point(cx + 9, cy - 1),
-                    new Point(cx + 2, cy - 1),
-                });
+                g.DrawArc(pen, cx - 8, cy - 8, 16, 16, 35, 285);
+                g.DrawLines(pen, new[] { new Point(cx + 8, cy - 7), new Point(cx + 8, cy - 1), new Point(cx + 2, cy - 1) });
                 break;
         }
     }
@@ -289,17 +292,17 @@ internal sealed class StatusChip : Control
         e.Graphics.FillRectangle(canvas, ClientRectangle);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-        using var path = UiShapes.RoundedRect(rect, 6);
+        using var path = UiShapes.RoundedRect(rect, 8);
         using var brush = new SolidBrush(BackColor);
         e.Graphics.FillPath(brush, path);
-        using var pen = new Pen(Design.Border);
+        using var pen = new Pen(Design.BorderSoft);
         e.Graphics.DrawPath(pen, path);
 
         using var dot = new SolidBrush(DotColor);
-        e.Graphics.FillRectangle(dot, 9, Height / 2 - 3, 6, 6);
+        e.Graphics.FillEllipse(dot, 10, Height / 2 - 4, 8, 8);
 
         TextRenderer.DrawText(e.Graphics, Text, Font,
-            new Rectangle(22, 0, Width - 27, Height), ForeColor,
+            new Rectangle(24, 0, Width - 30, Height), ForeColor,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
     }
 }
@@ -398,8 +401,8 @@ internal sealed class RoundedButton : Button
         if (Primary)
         {
             using var brush = new LinearGradientBrush(rect,
-                hover ? Color.FromArgb(220, 255, 92) : Design.Accent,
-                Design.AccentDeep, LinearGradientMode.ForwardDiagonal);
+                hover ? Color.FromArgb(62, 156, 255) : Design.Primary,
+                hover ? Color.FromArgb(140, 86, 255) : Design.Secondary, LinearGradientMode.Horizontal);
             e.Graphics.FillPath(brush, path);
         }
         else
@@ -530,12 +533,10 @@ internal sealed class TopBar : Panel
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        using var fill = new SolidBrush(Design.BgSoft);
+        using var fill = new SolidBrush(Design.Background);
         e.Graphics.FillRectangle(fill, ClientRectangle);
-        using var line = new Pen(Design.Border);
+        using var line = new Pen(Design.BorderSoft);
         e.Graphics.DrawLine(line, 0, Height - 1, Width, Height - 1);
-        using var accent = new SolidBrush(Design.Accent);
-        e.Graphics.FillRectangle(accent, 0, Height - 2, 224, 2);
     }
 }
 
@@ -573,9 +574,9 @@ internal sealed class CardHead : Control
 
         if (Index.Length > 0)
         {
-            var badge = new Rectangle(20, 13, 30, 30);
-            using var path = UiShapes.RoundedRect(badge, 7);
-            using var fill = new SolidBrush(Design.Accent);
+            var badge = new Rectangle(20, 14, 30, 30);
+            using var path = UiShapes.RoundedRect(badge, 8);
+            using var fill = new LinearGradientBrush(badge, Design.Primary, Design.Secondary, LinearGradientMode.ForwardDiagonal);
             e.Graphics.FillPath(fill, path);
             TextRenderer.DrawText(e.Graphics, Index, Design.Ui(9.5f, FontStyle.Bold), badge,
                 Design.OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
@@ -584,16 +585,16 @@ internal sealed class CardHead : Control
         var textX = Index.Length > 0 ? 60 : 20;
         var titleWidth = Math.Max(80, Width - textX - 180);
         TextRenderer.DrawText(e.Graphics, Title, Font,
-            new Rectangle(textX, 9, titleWidth, 22), Design.TextStrong,
+            new Rectangle(textX, 10, titleWidth, 22), Design.TextStrong,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         TextRenderer.DrawText(e.Graphics, Subtitle, Design.Ui(9.5f),
-            new Rectangle(textX, 31, titleWidth, 18), Design.Muted,
+            new Rectangle(textX, 32, titleWidth, 18), Design.Muted,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
 
         if (Meta.Length > 0)
         {
             TextRenderer.DrawText(e.Graphics, Meta, Design.Mono(9, FontStyle.Bold),
-                new Rectangle(Width - 180, 17, 160, 24), Design.Accent,
+                new Rectangle(Width - 180, 18, 160, 24), Design.Primary,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         }
     }
@@ -1069,6 +1070,18 @@ internal sealed class DarkCombo : Control
         }
     }
 
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public object? SelectedItem
+    {
+        get => _selected >= 0 && _selected < _items.Count ? _items[_selected] : null;
+        set
+        {
+            if (value is null) { SelectedIndex = -1; return; }
+            var idx = _items.Items.ToList().FindIndex(x => string.Equals(x, value.ToString(), StringComparison.Ordinal));
+            if (idx >= 0) SelectedIndex = idx;
+        }
+    }
+
     public string SelectedText => _selected >= 0 && _selected < _items.Count ? _items[_selected] : "";
 
     public event EventHandler? SelectedIndexChanged;
@@ -1313,5 +1326,74 @@ internal sealed class DarkCombo : Control
                          ControlStyles.OptimizedDoubleBuffer, true);
             }
         }
+    }
+}
+
+internal sealed class SpeedChart : Control
+{
+    private readonly List<double> _samples = new();
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string EmptyText { get; set; } = "Aguardando dados reais de transferência";
+
+    public SpeedChart()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        BackColor = Design.Panel;
+        ForeColor = Design.Muted;
+    }
+
+    public void SetSamples(IEnumerable<double> samples)
+    {
+        _samples.Clear();
+        foreach (var s in samples.Where(v => v >= 0).TakeLast(60)) _samples.Add(s);
+        Invalidate();
+    }
+
+    public void ClearSamples() { _samples.Clear(); Invalidate(); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using var bg = new SolidBrush(Design.Panel);
+        e.Graphics.FillRectangle(bg, ClientRectangle);
+        var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+        using var border = new Pen(Design.BorderSoft);
+        using var path = UiShapes.RoundedRect(rect, 10);
+        e.Graphics.DrawPath(border, path);
+        var plot = Rectangle.Inflate(rect, -12, -12);
+        if (plot.Width < 20 || plot.Height < 20) return;
+        using var grid = new Pen(Color.FromArgb(28, 120, 150, 200));
+        for (int i = 1; i < 4; i++)
+        {
+            var y = plot.Top + (plot.Height * i / 4);
+            e.Graphics.DrawLine(grid, plot.Left, y, plot.Right, y);
+        }
+        if (_samples.Count < 2)
+        {
+            TextRenderer.DrawText(e.Graphics, EmptyText, Design.Ui(9.5f), plot, Design.Faint,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            return;
+        }
+        var max = Math.Max(1.0, _samples.Max());
+        PointF Pt(int i, double v)
+        {
+            var x = plot.Left + (plot.Width * i / (double)(_samples.Count - 1));
+            var y = plot.Bottom - (float)((v / max) * plot.Height);
+            return new PointF((float)x, y);
+        }
+        var pts = _samples.Select((v, i) => Pt(i, v)).ToArray();
+        using var areaPath = new GraphicsPath();
+        areaPath.AddLines(pts);
+        areaPath.AddLine(pts[^1].X, plot.Bottom, pts[0].X, plot.Bottom);
+        areaPath.CloseFigure();
+        using var areaBrush = new LinearGradientBrush(plot, Color.FromArgb(70, Design.Primary), Color.FromArgb(8, Design.Secondary), LinearGradientMode.Vertical);
+        e.Graphics.FillPath(areaBrush, areaPath);
+        using var linePen = new Pen(Design.Primary, 2.2f);
+        e.Graphics.DrawLines(linePen, pts);
+        using var dotBrush = new SolidBrush(Design.Success);
+        var last = pts[^1];
+        e.Graphics.FillEllipse(dotBrush, last.X - 3, last.Y - 3, 6, 6);
+        TextRenderer.DrawText(e.Graphics, $"{max:0.0} MB/s pico", Design.Mono(8.5f, FontStyle.Bold), new Rectangle(plot.Left, plot.Top - 2, 140, 18), Design.Faint, TextFormatFlags.NoPadding);
     }
 }

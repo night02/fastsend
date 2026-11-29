@@ -77,12 +77,11 @@ jobs:
             Não precisa de Node, npm nem .NET instalado. Use apenas arquivos seus ou licenciados.
 
             Novidades:
-            - **Motor P2P v0.4.0:** pipeline de 16 chunks, tamanho de chunk e workers adaptativos. Velocidade real medida, não simulada.
-            - **Hash em segundo plano** e manifesto v2 com verificação SHA-256 ponta a ponta.
-            - **QUIC com fallback TCP:** usa QUIC quando o sistema suporta e mantém TCP quando não suporta; STUN opcional e relay configurável.
-            - **Retomada reforçada:** flush antes de confirmar chunk, estado salvo a cada 2 chunks e verificação byte a byte.
-            - **Status técnico:** arquivo atual, velocidade suavizada, ETA, transporte, latência e diagnóstico copiável.
-            - **Selftests confiáveis:** parser STUN corrigido, teste STUN sintético e exit code que sinaliza falha de verdade.
+            - **Redesign premium da UI WinForms:** novo shell escuro, Home, Transferências, Amigos, Histórico, Configurações e Sobre, com layout responsivo e navegação mais clara.
+            - **Transferências com dados reais:** progresso, velocidade, ETA, conexões, transporte e RTT vindos do motor; métricas não expostas aparecem como “Não disponível”.
+            - **Diagnóstico e configurações reais:** painel de diagnóstico exportável/sem segredos, DDNS, pasta padrão, sobrescrever, auto-update, bandeja e notificações.
+            - **Histórico mais útil:** busca/filtro, duração/velocidade média quando disponíveis e ações reais em falhas.
+            - **Compatibilidade preservada:** convites FS-/FSF-, salas, amigos, DPAPI, AES-GCM/HKDF, SHA-256, retomada/cancelamento, CLI e contratos existentes mantidos.
 
             Validação local: build limpo, suíte Node/UI completa e benchmark de 1 GiB em ~8,3 s (~123 MB/s) com hash conferido.
 

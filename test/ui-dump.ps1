@@ -31,17 +31,16 @@ function Click([int]$x, [int]$y) {
   Start-Sleep -Milliseconds 600
 }
 
-$sections = @(
-  @{ Name = 'ENVIAR'; Y = 134 },
-  @{ Name = 'RECEBER'; Y = 196 },
-  @{ Name = 'AMIGOS'; Y = 258 },
-  @{ Name = 'PERFIL'; Y = 370 },
-  @{ Name = 'ATUALIZACOES'; Y = 438 }
-)
+$sections = @('Início','Transferências','Amigos','Histórico','Configurações','Sobre')
 
-foreach ($s in $sections) {
-  Click ($r.Left + 112) ($r.Top + $s.Y)
-  "=== $($s.Name) ==="
+foreach ($name in $sections) {
+  $condName = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+  $el = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condName)
+  if ($el) {
+    $b = $el.Current.BoundingRectangle
+    Click ([int]($b.Left + $b.Width/2)) ([int]($b.Top + $b.Height/2))
+  }
+  "=== $name ==="
   $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
   foreach ($e in $all) {
     $n = $e.Current.Name

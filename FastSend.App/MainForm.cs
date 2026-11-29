@@ -24,12 +24,15 @@ internal sealed class MainForm : Form
     private bool _busy;
     private UpdateInfo? _pendingUpdate;
     private bool _updating;
+    private readonly bool _startMinimized;
     private string _avatarColor = Design.Accent.Name;
     private (string Code, string Destination, string From)? _queuedDownload;
     private string? _currentFullInvite;
     private string? _currentRoomCode;
     private string[] _sourcePaths = Array.Empty<string>();
     private string? _lastTransferPath;
+    private TransferStatus? _lastStatus;
+    private string? _lastFailureMode;
     private string? _partialPath;
     private double _emaBytesPerSec; // média móvel (EMA) da velocidade em bytes/s
     private string? _lastTransferTransport;
@@ -43,16 +46,25 @@ internal sealed class MainForm : Form
     private readonly StatusChip _chipProfile;
     private readonly StatusChip _chipNetwork;
 
+    private readonly NavButton _navHome;
+    private readonly NavButton _navTransfers;
+    private readonly NavButton _navFriends;
+    private readonly NavButton _navHistory;
+    private readonly NavButton _navSettings;
+    private readonly NavButton _navAbout;
+    // Compatibilidade com automação/testes legados
     private readonly NavButton _navSend;
     private readonly NavButton _navRecv;
-    private readonly NavButton _navFriends;
     private readonly NavButton _navProfile;
     private readonly NavButton _navUpdate;
 
     private readonly Label _eyebrow;
     private readonly Label _heading;
     private readonly Label _subtitle;
+    private readonly Label _sidebarStatus;
+    private readonly ContentHost _content;
 
+    private readonly DesignPanel _homeCard;
     private readonly DesignPanel _sendCard;
     private readonly DesignPanel _codeCard;
     private readonly DesignPanel _recvCard;
@@ -62,6 +74,15 @@ internal sealed class MainForm : Form
     private readonly DesignPanel _updateCard;
     private readonly DesignPanel _historyCard;
     private readonly DesignPanel _progressCard;
+    private readonly DesignPanel _settingsCard;
+    private readonly DesignPanel _aboutCard;
+    private readonly FlowLayoutPanel _recentTransfers;
+    private readonly List<double> _speedSamples = new();
+    private readonly Label _speedChartLabel = null!;
+    private readonly SpeedChart _speedChart = null!;
+    private bool _showSendMode = true;
+    private RoundedButton _modeSend = null!;
+    private RoundedButton _modeRecv = null!;
 
     private readonly DropInput _source;
     private readonly DarkNumberBox _port;
@@ -77,6 +98,14 @@ internal sealed class MainForm : Form
     private readonly Button _copyCode;
     private readonly Button _copyFullCode;
     private readonly Label _roomHint;
+    private readonly DarkCheckBox _settingAutoUpdate;
+    private readonly DarkCheckBox _settingTray;
+    private readonly DarkCheckBox _settingNotify;
+    private readonly DarkCheckBox _settingStartWithWindows;
+    private readonly DarkCheckBox _settingStartMinimized;
+    private readonly DarkCheckBox _settingOverwrite;
+    private readonly DarkInput _settingDownloadDir;
+    private readonly Label _diagLabel;
 
     private readonly TextBox _recvCode;
     private readonly DropInput _dest;
@@ -107,6 +136,8 @@ internal sealed class MainForm : Form
     private readonly Label _updateStatus;
     private readonly TextBox _notes;
     private readonly TextBox _historyList;
+    private DarkInput _historySearch = null!;
+    private DarkCombo _historyFilter = null!;
     private readonly Button _checkUpdate;
     private readonly Button _installUpdate;
     private readonly Button _copyDiagnostics;
@@ -127,91 +158,97 @@ internal sealed class MainForm : Form
     private readonly RoundedButton _renameFriend;
     private readonly RoundedButton _blockFriend;
 
-    public MainForm()
+    public MainForm(bool startMinimized = false)
     {
+        _startMinimized = startMinimized;
         _store = new ProfileStore();
         _settings = LocalSettings.Load();
         _rooms = new RoomStore();
         _avatarColor = _store.Profile.AvatarColor;
 
         Text = "FastSend";
-        Size = new Size(1280, 820);
+        Size = new Size(1440, 900);
         MinimumSize = new Size(1024, 680);
         MaximumSize = Size.Empty;
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.None;
-        BackColor = Design.Bg;
+        BackColor = Design.Background;
         ForeColor = Design.Text;
         DoubleBuffered = true;
 
         // ---------- Barra superior ----------
-        var top = new TopBar { Dock = DockStyle.Top, Height = 60 };
-        top.Controls.Add(new BrandMark { Location = new Point(18, 13), Size = new Size(34, 34) });
+        var top = new TopBar { Dock = DockStyle.Top, Height = 64 };
+        top.Controls.Add(new BrandMark { Location = new Point(20, 15), Size = new Size(34, 34) });
         top.Controls.Add(new Label
         {
             Text = "FAST",
             Font = Design.Ui(13, FontStyle.Bold),
             ForeColor = Design.TextStrong,
-            BackColor = Design.BgSoft,
-            Location = new Point(64, 16),
-            Size = new Size(64, 26),
+            BackColor = Design.Background,
+            Location = new Point(64, 18),
+            Size = new Size(52, 28),
         });
         top.Controls.Add(new Label
         {
             Text = "SEND",
             Font = Design.Ui(13, FontStyle.Bold),
-            ForeColor = Design.Accent,
-            BackColor = Design.BgSoft,
-            Location = new Point(112, 16),
-            Size = new Size(64, 26),
+            ForeColor = Design.Primary,
+            BackColor = Design.Background,
+            Location = new Point(114, 18),
+            Size = new Size(60, 28),
         });
         top.Controls.Add(new StatusChip
         {
             Text = "v" + UpdateService.CurrentVersion,
-            Location = new Point(184, 16),
-            Size = new Size(104, 28),
-            DotColor = Design.Accent,
-            CanvasColor = Design.BgSoft,
+            Location = new Point(182, 18),
+            Size = new Size(96, 28),
+            DotColor = Design.Secondary,
+            CanvasColor = Design.Background,
+            BackColor = Design.Panel2,
         });
         _chipProfile = new StatusChip
         {
             Text = "Perfil: " + _store.Profile.Nickname,
-            Location = new Point(296, 16),
+            Location = new Point(286, 18),
             Size = new Size(190, 28),
             DotColor = Design.ColorFromHex(_store.Profile.AvatarColor),
-            CanvasColor = Design.BgSoft,
+            CanvasColor = Design.Background,
+            BackColor = Design.Panel2,
         };
-        _chipProfile.Click += (_, _) => ShowSection(3);
+        _chipProfile.Click += (_, _) => ShowSection(4);
         top.Controls.Add(_chipProfile);
         _chipNetwork = new StatusChip
         {
             Text = "Rede: detectando",
-            Location = new Point(496, 16),
+            Location = new Point(484, 18),
             Size = new Size(160, 28),
-            DotColor = Design.Accent2,
-            CanvasColor = Design.BgSoft,
+            DotColor = Design.Warn,
+            CanvasColor = Design.Background,
+            BackColor = Design.Panel2,
         };
         _chipNetwork.Click += (_, _) => UpdateNetworkStatus();
         top.Controls.Add(_chipNetwork);
         var tagline = new Label
         {
-            Text = "PONTO A PONTO  /  SEM CONTA  /  SEM NUVEM",
-            Font = Design.Ui(9, FontStyle.Bold),
+            Text = "TRANSFERÊNCIA DIRETA  •  CRIPTOGRAFIA REAL  •  SEM NUVEM",
+            Font = Design.Ui(8.5f, FontStyle.Bold),
             ForeColor = Design.Faint,
-            BackColor = Design.BgSoft,
-            Location = new Point(668, 20),
-            Size = new Size(360, 20),
+            BackColor = Design.Background,
+            Location = new Point(654, 22),
+            Size = new Size(420, 20),
         };
         top.Controls.Add(tagline);
-        Resize += (_, _) => tagline.Visible = ClientSize.Width >= 1180;
-        tagline.Visible = ClientSize.Width >= 1180;
+        Resize += (_, _) => { tagline.Visible = ClientSize.Width >= 1260; LayoutContent(); };
+        tagline.Visible = ClientSize.Width >= 1260;
 
-        var minimize = MakeWindowButton("—", 1182);
+        var minimize = MakeWindowButton("—", ClientSize.Width - 96);
         minimize.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        minimize.Location = new Point(ClientSize.Width - 96, 0);
         minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
-        var close = MakeWindowButton("×", 1232);
+        var close = MakeWindowButton("×", ClientSize.Width - 48);
         close.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        close.Location = new Point(ClientSize.Width - 48, 0);
         close.ForeColor = Design.Danger;
         close.Click += (_, _) => ExitApplication();
         top.Controls.Add(minimize);
@@ -219,82 +256,67 @@ internal sealed class MainForm : Form
         top.MouseDown += Top_MouseDown;
 
         // ---------- Navegação lateral ----------
-        var sidebar = new SidebarHost { Dock = DockStyle.Left, Width = 224 };
-        sidebar.Controls.Add(MakeSection("NAVEGAÇÃO", 22));
-        _navSend = MakeNav("Enviar", "01", NavGlyph.Send, 54, true);
-        _navRecv = MakeNav("Receber", "02", NavGlyph.Receive, 116, false);
-        _navFriends = MakeNav("Amigos", "03", NavGlyph.Friends, 178, false);
-        _navSend.Click += (_, _) => ShowSection(0);
-        _navRecv.Click += (_, _) => ShowSection(1);
+        var sidebar = new SidebarHost { Dock = DockStyle.Left, Width = 248 };
+        sidebar.Controls.Add(MakeSection("FASTSEND", 22));
+        _navHome = MakeNav("Início", "", NavGlyph.Home, 54, true);
+        _navTransfers = MakeNav("Transferências", "", NavGlyph.Transfers, 106, false);
+        _navFriends = MakeNav("Amigos", "", NavGlyph.Friends, 158, false);
+        _navHistory = MakeNav("Histórico", "", NavGlyph.History, 210, false);
+        _navSettings = MakeNav("Configurações", "", NavGlyph.Settings, 262, false);
+        _navAbout = MakeNav("Sobre", "", NavGlyph.About, 314, false);
+        _navSend = _navTransfers; _navRecv = _navTransfers; _navProfile = _navSettings; _navUpdate = _navSettings;
+        _navHome.Click += (_, _) => ShowSection(0);
+        _navTransfers.Click += (_, _) => ShowSection(1);
         _navFriends.Click += (_, _) => ShowSection(2);
-        sidebar.Controls.Add(_navSend);
-        sidebar.Controls.Add(_navRecv);
-        sidebar.Controls.Add(_navFriends);
-
-        sidebar.Controls.Add(MakeSection("CONFIGURAÇÃO", 258));
-        _navProfile = MakeNav("Perfil local", "04", NavGlyph.Profile, 290, false);
-        _navUpdate = MakeNav("Atualizações", "05", NavGlyph.Update, 352, false);
-        _navProfile.Click += (_, _) => ShowSection(3);
-        _navUpdate.Click += (_, _) => ShowSection(4);
-        sidebar.Controls.Add(_navProfile);
-        sidebar.Controls.Add(_navUpdate);
+        _navHistory.Click += (_, _) => ShowSection(3);
+        _navSettings.Click += (_, _) => ShowSection(4);
+        _navAbout.Click += (_, _) => ShowSection(5);
+        sidebar.Controls.AddRange(new Control[] { _navHome, _navTransfers, _navFriends, _navHistory, _navSettings, _navAbout });
 
         var localCard = new DesignPanel
         {
-            Location = new Point(14, 568),
-            Size = new Size(196, 148),
-            Radius = 10,
-            AccentBar = true,
+            Location = new Point(14, 500),
+            Size = new Size(220, 170),
+            Radius = 12,
+            AccentBar = false,
             BackColor = Design.Panel,
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
         };
         localCard.Controls.Add(new Label
         {
-            Text = "LOCAL FIRST",
-            Font = Design.Ui(9.5f, FontStyle.Bold),
-            ForeColor = Design.Accent,
+            Text = "STATUS DO SISTEMA",
+            Font = Design.Ui(8.5f, FontStyle.Bold),
+            ForeColor = Design.Primary,
             BackColor = Design.Panel,
-            Location = new Point(14, 18),
-            Size = new Size(168, 20),
+            Location = new Point(14, 14),
+            Size = new Size(180, 18),
         });
-        localCard.Controls.Add(new Label
+        _sidebarStatus = new Label
         {
-            Text = "Sem conta.\nSem servidor.\nSem nuvem.",
-            Font = Design.Ui(10),
-            ForeColor = Design.Text,
+            Text = "Preparando...",
+            Font = Design.Ui(9.5f),
+            ForeColor = Design.Muted,
             BackColor = Design.Panel,
-            Location = new Point(14, 44),
-            Size = new Size(168, 58),
-        });
-        localCard.Controls.Add(new Label
-        {
-            Text = "Nick na LAN ou FSF-... por QR.\nEnvie só arquivos seus.",
-            Font = Design.Ui(8.5f),
-            ForeColor = Design.Faint,
-            BackColor = Design.Panel,
-            Location = new Point(14, 105),
-            Size = new Size(168, 32),
-        });
-        localCard.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            Location = new Point(14, 38),
+            Size = new Size(190, 118),
+        };
+        localCard.Controls.Add(_sidebarStatus);
         sidebar.Controls.Add(localCard);
-        var footer = new Label
+        sidebar.Controls.Add(new Label
         {
             Text = "FASTSEND  ·  v" + UpdateService.CurrentVersion,
-            Font = Design.Mono(8),
+            Font = Design.Mono(8, FontStyle.Bold),
             ForeColor = Design.Faint,
-            BackColor = Design.BgSoft,
-            Location = new Point(18, 730),
-            Size = new Size(190, 18),
-        };
-        footer.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        sidebar.Controls.Add(footer);
+            BackColor = Design.Sidebar,
+            Location = new Point(18, 690),
+            Size = new Size(210, 20),
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
+        });
 
         // ---------- Conteúdo ----------
-        var content = new ContentHost { Dock = DockStyle.Fill, AutoScroll = true };
-        content.AutoScrollMinSize = new Size(1056, 900);
-        Controls.Add(content);
-
-        // Ordem de encaixe (da maior para a menor prioridade): topo, lateral,
-        // conteúdo. Assim o conteúdo começa depois da navegação, sem sobreposição.
+        _content = new ContentHost { Dock = DockStyle.Fill, AutoScroll = true };
+        _content.AutoScrollMinSize = new Size(1120, 900);
+        Controls.Add(_content);
         Controls.Add(sidebar);
         Controls.Add(top);
 
@@ -309,32 +331,166 @@ internal sealed class MainForm : Form
             Location = new Point(28, 92),
             Size = new Size(720, 24),
         };
-        content.Controls.Add(_eyebrow);
-        content.Controls.Add(_heading);
-        content.Controls.Add(_subtitle);
+        _content.Controls.Add(_eyebrow);
+        _content.Controls.Add(_heading);
+        _content.Controls.Add(_subtitle);
 
         _chipStatus = new StatusChip
         {
             Text = "Pronto",
-            Location = new Point(792, 24),
+            Location = new Point(792, 20),
             Size = new Size(112, 28),
             DotColor = Design.Success,
-            CanvasColor = Design.BgSoft,
+            CanvasColor = Design.Background,
+            BackColor = Design.Panel2,
         };
         _chipUpdate = new StatusChip
         {
             Text = "Atualizado",
-            Location = new Point(912, 24),
-            Size = new Size(116, 28),
-            DotColor = Design.Accent2,
-            CanvasColor = Design.BgSoft,
+            Location = new Point(912, 20),
+            Size = new Size(128, 28),
+            DotColor = Design.Primary,
+            CanvasColor = Design.Background,
+            BackColor = Design.Panel2,
         };
         _chipUpdate.Click += ChipUpdate_Click;
-        content.Controls.Add(_chipStatus);
-        content.Controls.Add(_chipUpdate);
+        top.Controls.Add(_chipStatus);
+        top.Controls.Add(_chipUpdate);
+
+        _eyebrow = MakeEyebrow("INÍCIO", 28, 20);
+        _heading = MakeHeading("Envie arquivos com velocidade e segurança.", 28, 44);
+        _subtitle = new Label
+        {
+            Text = "Transferência direta, criptografia real e controle total da sua conexão.",
+            Font = Design.Ui(11),
+            ForeColor = Design.Muted,
+            BackColor = Design.Background,
+            Location = new Point(28, 90),
+            Size = new Size(980, 24),
+        };
+        _content.Controls.Add(_eyebrow);
+        _content.Controls.Add(_heading);
+        _content.Controls.Add(_subtitle);
+
+        // ---------- Home ----------
+        _modeSend = MakeButton("Enviar", 28, 132, 120, 34, true);
+        _modeSend.Click += (_, _) => SetTransferMode(true);
+        _modeRecv = MakeButton("Receber", 156, 132, 120, 34, false);
+        _modeRecv.Click += (_, _) => SetTransferMode(false);
+        _content.Controls.Add(_modeSend);
+        _content.Controls.Add(_modeRecv);
+        _homeCard = MakeCard(28, 132, 1040, 620);
+        _homeCard.Controls.Add(MakeCardHead("00", "Central FastSend", "Comece um envio ou receba arquivos com segurança ponta a ponta.", "HOME", 1040));
+        var hero = new Label
+        {
+            Text = "Arraste arquivos ou pastas para começar",
+            Font = Design.Ui(20, FontStyle.Bold),
+            ForeColor = Design.TextStrong,
+            BackColor = Design.Panel,
+            Location = new Point(28, 78),
+            Size = new Size(980, 40),
+        };
+        _homeCard.Controls.Add(hero);
+        var heroSub = new Label
+        {
+            Text = "Sem nuvem. Sem conta. Com criptografia AES-128-GCM, retomada e verificação SHA-256.",
+            Font = Design.Ui(10.5f),
+            ForeColor = Design.Muted,
+            BackColor = Design.Panel,
+            Location = new Point(28, 120),
+            Size = new Size(980, 24),
+        };
+        _homeCard.Controls.Add(heroSub);
+        var homeDrop = MakeDropInput(28, 160, 984, 120, "Solte arquivos/pastas aqui para enviar");
+        homeDrop.ReadOnly = true;
+        homeDrop.PathsDropped += (_, paths) => { ApplyDroppedSource(paths); ShowSection(1); SetTransferMode(true); };
+        _homeCard.Controls.Add(homeDrop);
+        var homeSend = MakeButton("Enviar arquivos", 28, 296, 220, 44, true);
+        homeSend.Click += (_, _) => { ShowSection(1); SetTransferMode(true); };
+        _homeCard.Controls.Add(homeSend);
+        var homeRecv = MakeButton("Receber arquivos", 260, 296, 220, 44);
+        homeRecv.Click += (_, _) => { ShowSection(1); SetTransferMode(false); _recvCode.Focus(); };
+        _homeCard.Controls.Add(homeRecv);
+        var homeDiag = MakeButton("Ver diagnóstico", 492, 296, 180, 44);
+        homeDiag.Click += (_, _) => { ShowSection(4); };
+        _homeCard.Controls.Add(homeDiag);
+        var featY = 360;
+        string[] feats = { "Criptografia ponta a ponta", "Retomada automática", "Sem limite artificial", "Sem nuvem / sem conta" };
+        for (int i = 0; i < feats.Length; i++)
+        {
+            var f = new DesignPanel { Location = new Point(28 + i * 250, featY), Size = new Size(234, 72), BackColor = Design.Panel2, Radius = 10, AccentBar = false };
+            f.Controls.Add(new Label { Text = feats[i], Font = Design.Ui(10, FontStyle.Bold), ForeColor = Design.TextStrong, BackColor = Design.Panel2, Location = new Point(14, 14), Size = new Size(206, 22) });
+            f.Controls.Add(new Label { Text = "Real, integrado ao motor FastSend.", Font = Design.Ui(9f), ForeColor = Design.Muted, BackColor = Design.Panel2, Location = new Point(14, 38), Size = new Size(206, 20) });
+            _homeCard.Controls.Add(f);
+        }
+        _homeCard.Controls.Add(new Label { Text = "TRANSFERÊNCIAS RECENTES", Font = Design.Ui(9, FontStyle.Bold), ForeColor = Design.Primary, BackColor = Design.Panel, Location = new Point(28, 452), Size = new Size(300, 20) });
+        _recentTransfers = new FlowLayoutPanel { Location = new Point(28, 478), Size = new Size(984, 120), BackColor = Design.Panel, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        _homeCard.Controls.Add(_recentTransfers);
+        _content.Controls.Add(_homeCard);
+
+        _settingsCard = MakeCard(28, 132, 1040, 760);
+        _settingsCard.Controls.Add(MakeCardHead("04", "Configurações", "Ajustes reais do FastSend. Opções sem fonte real ficam indisponíveis.", "SETTINGS", 1040));
+
+        int sy = 72;
+        void SLabel(string t, int x, int y, int w = 300) => _settingsCard.Controls.Add(new Label { Text = t, Font = Design.Ui(9f, FontStyle.Bold), ForeColor = Design.Primary, BackColor = Design.Panel, Location = new Point(x, y), Size = new Size(w, 18) });
+        SLabel("APLICATIVO", 28, sy); sy += 24;
+        _settingAutoUpdate = new DarkCheckBox { Text = "Verificar atualizações automaticamente", Location = new Point(28, sy), Size = new Size(340, 30), Checked = _settings.AutoCheckUpdates, BackColor = Design.Panel, ForeColor = Design.Text };
+        _settingTray = new DarkCheckBox { Text = "Minimizar para bandeja ao fechar", Location = new Point(380, sy), Size = new Size(300, 30), Checked = _settings.MinimizeToTray, BackColor = Design.Panel, ForeColor = Design.Text };
+        _settingNotify = new DarkCheckBox { Text = "Notificar ao concluir transferência", Location = new Point(690, sy), Size = new Size(320, 30), Checked = _settings.NotifyOnComplete, BackColor = Design.Panel, ForeColor = Design.Text };
+        _settingStartWithWindows = new DarkCheckBox { Text = "Iniciar com o Windows", Location = new Point(28, sy + 34), Size = new Size(300, 30), Checked = _settings.StartWithWindows, BackColor = Design.Panel, ForeColor = Design.Text };
+        _settingStartMinimized = new DarkCheckBox { Text = "Iniciar minimizado na bandeja", Location = new Point(380, sy + 34), Size = new Size(320, 30), Checked = _settings.StartMinimized, BackColor = Design.Panel, ForeColor = Design.Text };
+        _settingsCard.Controls.AddRange(new Control[] { _settingAutoUpdate, _settingTray, _settingNotify, _settingStartWithWindows, _settingStartMinimized }); sy += 76;
+        SLabel("REDE", 28, sy); sy += 24;
+        _settingsCard.Controls.Add(MakeFieldLabel("DDNS / Host público", 28, sy, 300)); sy += 24;
+        _settingsCard.Controls.Add(new Label { Text = "Usado no convite. Porta de transferência: configurada no envio (padrão 7777).", Font = Design.Ui(9f), ForeColor = Design.Faint, BackColor = Design.Panel, Location = new Point(340, sy + 10), Size = new Size(640, 20) });
+        // Reuse existing _publicHost input by also reflecting here? Keep single source: add mirror label only; actual input remains in send card but synced.
+        var ddnsMirror = new Label { Name = "DdnsMirror", Text = string.IsNullOrWhiteSpace(_settings.PublicHost) ? "Não configurado (configure em Transferências > Enviar)" : _settings.PublicHost, Font = Design.Ui(10f), ForeColor = Design.Text, BackColor = Design.Panel2, Location = new Point(28, sy), Size = new Size(300, 36), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0) };
+        _settingsCard.Controls.Add(ddnsMirror); sy += 52;
+        SLabel("TRANSFERÊNCIAS", 28, sy); sy += 24;
+        _settingsCard.Controls.Add(MakeFieldLabel("Pasta padrão de download", 28, sy, 300));
+        _settingsCard.Controls.Add(MakeFieldLabel("Sobrescrever por padrão", 700, sy, 220)); sy += 24;
+        _settingDownloadDir = new DarkInput { Location = new Point(28, sy), Size = new Size(560, 40), Text = _settings.DownloadDir ?? "", Cue = "Vazio = perguntar/última usada" };
+        var pickDefaultDest = MakeButton("Escolher", 596, sy, 90, 40);
+        pickDefaultDest.Click += (_, _) => { using var f = new FolderBrowserDialog(); if (f.ShowDialog(this) == DialogResult.OK) _settingDownloadDir.Text = f.SelectedPath; };
+        _settingOverwrite = new DarkCheckBox { Text = "Sobrescrever arquivos existentes", Location = new Point(700, sy + 4), Size = new Size(300, 30), Checked = _settings.OverwriteDefault, BackColor = Design.Panel, ForeColor = Design.Text };
+        _settingsCard.Controls.AddRange(new Control[] { _settingDownloadDir, pickDefaultDest, _settingOverwrite }); sy += 56;
+        _settingsCard.Controls.Add(new Label { Text = "Limite de velocidade global: use o campo MB/s em Transferências > Enviar (0 = sem limite). Buffer/chunk: configurado por transferência.", Font = Design.Ui(9f), ForeColor = Design.Faint, BackColor = Design.Panel, Location = new Point(28, sy), Size = new Size(980, 20) }); sy += 30;
+        SLabel("SEGURANÇA / AVANÇADO", 28, sy); sy += 24;
+        _settingsCard.Controls.Add(new Label { Text = "Criptografia: AES-128-GCM (obrigatória). Verificação: SHA-256 (obrigatória). QUIC: automático com fallback TCP. Relay/STUN: configurável pelo motor quando aplicável; detalhes em Diagnóstico.\nTamanho do chunk, compressão, buffer e tema claro: Não disponível neste motor/UI atual.", Font = Design.Ui(9.5f), ForeColor = Design.Muted, BackColor = Design.Panel, Location = new Point(28, sy), Size = new Size(980, 56) }); sy += 64;
+        var saveSettings = MakeButton("Salvar configurações", 28, sy, 200, 40, true);
+        saveSettings.Click += (_, _) => { SaveRemoteSettings(); SaveUiSettings(); AppDialog.Show("Configurações salvas neste PC.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Information, this); };
+        var resetSettings = MakeButton("Restaurar padrões", 240, sy, 180, 40);
+        resetSettings.Click += (_, _) => { _settingAutoUpdate.Checked = true; _settingTray.Checked = true; _settingNotify.Checked = true; _settingStartWithWindows.Checked = false; _settingStartMinimized.Checked = true; _settingOverwrite.Checked = false; _settingDownloadDir.Text = ""; _speedLimit.Value = 0; SaveRemoteSettings(); SaveUiSettings(); };
+        _settingsCard.Controls.Add(saveSettings); _settingsCard.Controls.Add(resetSettings); sy += 56;
+
+        SLabel("DIAGNÓSTICO DE REDE", 28, sy); sy += 24;
+        _diagLabel = new Label { Name = "DiagLabel", Text = "Clique em Atualizar diagnóstico para coletar dados reais.", Font = Design.Mono(9.5f), ForeColor = Design.Muted, BackColor = Design.Panel2, Location = new Point(28, sy), Size = new Size(984, 170), Padding = new Padding(10) };
+        var diagRefresh = MakeButton("Atualizar diagnóstico", 28, sy + 178, 180, 36);
+        diagRefresh.Click += (_, _) => RefreshDiagnosticsPanel();
+        var diagCopy = MakeButton("Copiar diagnóstico", 220, sy + 178, 180, 36);
+        diagCopy.Click += CopyDiagnostics_Click;
+        var diagExport = MakeButton("Exportar TXT", 412, sy + 178, 140, 36);
+        diagExport.Click += (_, _) => ExportDiagnostics();
+        _settingsCard.Controls.AddRange(new Control[] { _diagLabel, diagRefresh, diagCopy, diagExport });
+
+        _settingsCard.Visible = false;
+        _content.Controls.Add(_settingsCard);
+
+        _aboutCard = MakeCard(28, 132, 1040, 520);
+        _aboutCard.Controls.Add(MakeCardHead("05", "Sobre o FastSend", "Produto, versão e canais oficiais.", "ABOUT", 1040));
+        _aboutCard.Controls.Add(new Label { Text = "FastSend envia arquivos direto entre dispositivos, com criptografia ponta a ponta, sem nuvem e sem conta.", Font = Design.Ui(11), ForeColor = Design.Text, BackColor = Design.Panel, Location = new Point(28, 80), Size = new Size(980, 48) });
+        _aboutCard.Controls.Add(new Label { Text = $"Versão instalada: v{UpdateService.CurrentVersion}\nAutor/organização: night02 (GitHub)\nRepositório: github.com/{UpdateService.Repo}\nCriptografia: AES-128-GCM + HKDF-SHA256\nIntegridade: SHA-256\nTransporte: QUIC quando disponível, fallback TCP\nDiagnóstico: sem segredos/códigos", Font = Design.Ui(10.5f), ForeColor = Design.Muted, BackColor = Design.Panel, Location = new Point(28, 140), Size = new Size(980, 200) });
+        var aboutReleases = MakeButton("Ver releases no GitHub", 28, 340, 220, 40);
+        aboutReleases.Click += (_, _) => OpenReleases();
+        _aboutCard.Controls.Add(aboutReleases);
+        var aboutDiag = MakeButton("Copiar diagnóstico", 260, 340, 220, 40);
+        aboutDiag.Click += CopyDiagnostics_Click;
+        _aboutCard.Controls.Add(aboutDiag);
+        _aboutCard.Visible = false;
+        _content.Controls.Add(_aboutCard);
 
         // Envio
-        _sendCard = MakeCard(28, 140, 1000, 336);
+        _sendCard = MakeCard(28, 170, 1000, 336);
         _sendCard.Controls.Add(MakeCardHead("01", "Origem da transferência", "Arraste o item aqui ou escolha pelos botões.", "PASTA / ARQUIVO", 1000));
         _source = MakeDropInput(24, 72, 660, Design.FieldHeight, "Arraste a pasta ou o arquivo aqui");
         _source.ReadOnly = true;
@@ -393,7 +549,7 @@ internal sealed class MainForm : Form
         _create = MakeButton("Criar convite e hospedar", 646, 286, 330, Design.FieldHeight, true);
         _create.Click += Create_Click;
         _sendCard.Controls.Add(_create);
-        content.Controls.Add(_sendCard);
+        _content.Controls.Add(_sendCard);
 
         _codeCard = MakeCard(28, 492, 1000, 96);
         _codeCard.Controls.Add(new Label
@@ -432,10 +588,10 @@ internal sealed class MainForm : Form
         _revokeRoom.Font = Design.Ui(9.5f, FontStyle.Bold);
         _revokeRoom.Click += RevokeRoom_Click;
         _codeCard.Controls.Add(_revokeRoom);
-        content.Controls.Add(_codeCard);
+        _content.Controls.Add(_codeCard);
 
         // Recebimento
-        _recvCard = MakeCard(28, 140, 1000, 388);
+        _recvCard = MakeCard(28, 170, 1000, 388);
         _recvCard.Controls.Add(MakeCardHead("02", "Entrar na sala", "Cole o código recebido e arraste a pasta de destino ou escolha abaixo.", "DOWNLOAD", 1000));
         _recvCard.Controls.Add(MakeFieldLabel("CÓDIGO RECEBIDO · 6 CARACTERES (OU FS-...)", 24, 64, 760));
         _recvCode = MakeInput(24, 88, 760, Design.FieldHeight);
@@ -448,6 +604,7 @@ internal sealed class MainForm : Form
 
         _recvCard.Controls.Add(MakeFieldLabel("Salvar em", 24, 142, 620));
         _dest = MakeDropInput(24, 166, 620, Design.FieldHeight, "Arraste a pasta de destino aqui");
+        _dest.Text = _settings.DownloadDir ?? "";
         _dest.PathsDropped += (_, paths) => ApplyDroppedDestination(paths);
         _recvCard.Controls.Add(_dest);
         var pickDest = MakeButton("Escolher pasta", 656, 166, 140, Design.FieldHeight);
@@ -461,6 +618,7 @@ internal sealed class MainForm : Form
             Font = Design.Ui(10),
             Location = new Point(812, 170),
             Size = new Size(164, 36),
+            Checked = _settings.OverwriteDefault,
         };
         _recvCard.Controls.Add(_force);
 
@@ -483,7 +641,7 @@ internal sealed class MainForm : Form
             Location = new Point(24, 324),
             Size = new Size(952, 22),
         });
-        content.Controls.Add(_recvCard);
+        _content.Controls.Add(_recvCard);
 
         // Amigos
         _friendsCard = MakeCard(28, 140, 1000, 520);
@@ -543,7 +701,7 @@ internal sealed class MainForm : Form
         _checkFriend.Font = Design.Ui(9.5f, FontStyle.Bold);
         _checkFriend.Click += CheckFriend_Click;
         _friendsCard.Controls.Add(_checkFriend);
-        content.Controls.Add(_friendsCard);
+        _content.Controls.Add(_friendsCard);
 
         _addFriendCard = MakeCard(28, 676, 1000, 114);
         _addFriendCard.Controls.Add(new Label
@@ -562,7 +720,7 @@ internal sealed class MainForm : Form
         _addFriend = MakeButton("Enviar pedido", 740, 40, 236, Design.FieldHeight, true);
         _addFriend.Click += AddFriend_Click;
         _addFriendCard.Controls.Add(_addFriend);
-        content.Controls.Add(_addFriendCard);
+        _content.Controls.Add(_addFriendCard);
 
         // Perfil local
         _profileCard = MakeCard(28, 140, 1000, 500);
@@ -679,7 +837,7 @@ internal sealed class MainForm : Form
             Size = new Size(260, 22),
         });
         _profileCard.Controls.Add(privacy);
-        content.Controls.Add(_profileCard);
+        _content.Controls.Add(_profileCard);
 
         // Atualizações
         _updateCard = MakeCard(28, 140, 1000, 330);
@@ -746,7 +904,7 @@ internal sealed class MainForm : Form
         _copyDiagnostics = MakeButton("Copiar diagnóstico", 720, 270, 256, 38);
         _copyDiagnostics.Click += CopyDiagnostics_Click;
         _updateCard.Controls.Add(_copyDiagnostics);
-        content.Controls.Add(_updateCard);
+        _content.Controls.Add(_updateCard);
 
         _historyCard = MakeCard(28, 486, 1000, 216);
         _historyCard.Controls.Add(new Label
@@ -768,7 +926,7 @@ internal sealed class MainForm : Form
             Size = new Size(180, 20),
             TextAlign = ContentAlignment.MiddleRight,
         });
-        _historyAll = MakeButton("Ver histórico", 756, 14, 220, 32);
+        _historyAll = MakeButton("Abrir completo", 756, 14, 220, 32);
         _historyAll.Font = Design.Ui(9.5f, FontStyle.Bold);
         _historyAll.Click += (_, _) =>
         {
@@ -777,10 +935,18 @@ internal sealed class MainForm : Form
             RefreshHistory();
         };
         _historyCard.Controls.Add(_historyAll);
+        _historySearch = new DarkInput { Location = new Point(24, 52), Size = new Size(360, 36), Cue = "Buscar por nome, status, data..." };
+        _historySearch.TextChanged += (_, _) => RefreshHistory();
+        _historyFilter = MakeCombo(396, 52, 180, 36);
+        _historyFilter.Items.AddRange(new object[] { "Todos", "Envios", "Downloads", "Concluídos", "Falhas" });
+        _historyFilter.SelectedIndex = 0;
+        _historyFilter.SelectedIndexChanged += (_, _) => RefreshHistory();
+        _historyCard.Controls.Add(_historySearch);
+        _historyCard.Controls.Add(_historyFilter);
         _historyList = new DarkInput
         {
-            Location = new Point(24, 52),
-            Size = new Size(952, 142),
+            Location = new Point(24, 96),
+            Size = new Size(952, 100),
             BackColor = Design.Bg,
             ForeColor = Design.Muted,
             Font = Design.Ui(10.5f),
@@ -789,7 +955,7 @@ internal sealed class MainForm : Form
             ScrollBars = ScrollBars.Vertical,
         };
         _historyCard.Controls.Add(_historyList);
-        content.Controls.Add(_historyCard);
+        _content.Controls.Add(_historyCard);
 
         // Progresso
         _progressCard = MakeCard(28, 604, 1000, 156);
@@ -836,16 +1002,30 @@ internal sealed class MainForm : Form
         _cancel = MakeButton("Cancelar", 812, 102, 150, 32);
         _cancel.Click += Cancel_Click;
         _progressCard.Controls.Add(_cancel);
-        _progressCard.Controls.Add(new Label
+        _speedChartLabel = new Label
         {
-            Text = "Dica: mantenha o app aberto enquanto a transferência estiver ativa.",
-            Font = Design.Ui(9),
-            ForeColor = Design.Faint,
+            Text = "VELOCIDADE EM TEMPO REAL",
+            Font = Design.Ui(9, FontStyle.Bold),
+            ForeColor = Design.Primary,
             BackColor = Design.Panel,
-            Location = new Point(24, 134),
-            Size = new Size(952, 18),
-        });
-        content.Controls.Add(_progressCard);
+            Location = new Point(24, 142),
+            Size = new Size(260, 18),
+        };
+        _progressCard.Controls.Add(_speedChartLabel);
+        _speedChart = new SpeedChart { Location = new Point(24, 164), Size = new Size(640, 120) };
+        _progressCard.Controls.Add(_speedChart);
+        var metrics = new Label
+        {
+            Name = "TransferMetrics",
+            Text = "Workers ativos: Não disponível\nVelocidade média: —\nPerda de pacotes: Não disponível\nTipo de NAT: Não disponível\nUpload/Download: Não disponível\nVerificação SHA-256: aguardando conclusão real",
+            Font = Design.Ui(9),
+            ForeColor = Design.Muted,
+            BackColor = Design.Panel,
+            Location = new Point(680, 164),
+            Size = new Size(332, 120),
+        };
+        _progressCard.Controls.Add(metrics);
+        _content.Controls.Add(_progressCard);
 
         _profile.SelectedIndexChanged += (_, _) => ApplyProfile(_profile.SelectedIndex);
         _recvProfile.SelectedIndexChanged += (_, _) => ApplyProfile(_recvProfile.SelectedIndex);
@@ -882,13 +1062,29 @@ internal sealed class MainForm : Form
         ShowSection(0);
         var version = UpdateService.CurrentVersion;
         var firstRunThisVersion = !string.Equals(_settings.LastSeenVersion, version, StringComparison.OrdinalIgnoreCase);
+
+        if (_startMinimized)
+        {
+            ShowInTaskbar = false;
+            WindowState = FormWindowState.Minimized;
+            Opacity = 0;
+        }
+
         Load += async (_, _) =>
         {
+            if (_startMinimized)
+            {
+                Hide();
+                Opacity = 1;
+                _tray?.ShowBalloonTip(1500, "FastSend", "FastSend ativo na bandeja. Serviço de amigos rodando.", ToolTipIcon.Info);
+            }
+
             _friendStatus.Text = _friends.Listening
                 ? $"Serviço de amizade ativo na porta {CtrlProto.ControlPort}."
                 : $"Serviço de amizade indisponível (porta {CtrlProto.ControlPort} ocupada).";
             RefreshFriendStatus();
-            await CheckUpdatesAsync(true);
+            if (_settings.AutoCheckUpdates) await CheckUpdatesAsync(true);
+            else _updateStatus.Text = "Verificação automática desativada nas configurações.";
             if (firstRunThisVersion)
             {
                 Ui(() =>
@@ -903,39 +1099,98 @@ internal sealed class MainForm : Form
                 });
                 _settings.MarkVersionSeen(version);
             }
+            Ui(UpdateNetworkStatus);
+            Ui(RefreshDiagnosticsPanel);
         };
+        LayoutContent();
     }
 
     // ---------- Navegação ----------
 
     private void ShowSection(int index)
     {
-        _navSend.Active = index == 0;
-        _navRecv.Active = index == 1;
+        _navHome.Active = index == 0;
+        _navTransfers.Active = index == 1;
         _navFriends.Active = index == 2;
-        _navProfile.Active = index == 3;
-        _navUpdate.Active = index == 4;
-        foreach (var nav in new[] { _navSend, _navRecv, _navFriends, _navProfile, _navUpdate }) nav.Invalidate();
+        _navHistory.Active = index == 3;
+        _navSettings.Active = index == 4;
+        _navAbout.Active = index == 5;
+        foreach (var nav in new[] { _navHome, _navTransfers, _navFriends, _navHistory, _navSettings, _navAbout }) nav.Invalidate();
 
         (_eyebrow.Text, _heading.Text, _subtitle.Text) = index switch
         {
-            0 => ("01 / TRANSFERÊNCIA DE ARQUIVOS", "Compartilhe sua pasta", "Gere um convite e deixe a outra pessoa baixar usando o seu upload."),
-            1 => ("02 / TRANSFERÊNCIA DE ARQUIVOS", "Entre na sala", "Cole os 6 caracteres recebidos e escolha onde salvar."),
-            2 => ("03 / REDE PONTO A PONTO", "Seus amigos", "Adicione por nick na mesma rede ou por código/QR depois autorize o envio."),
-            3 => ("04 / PERFIL LOCAL", "Crie seu perfil", "Nickname, avatar e ID ficam salvos somente neste PC."),
-            _ => ("05 / SISTEMA", "Atualizações", "Build e release automáticos hospedados no GitHub."),
+            0 => ("INÍCIO", "Envie arquivos com velocidade e segurança.", "Transferência direta, criptografia real e controle total da sua conexão."),
+            1 => ("TRANSFERÊNCIAS", "Envie ou receba arquivos", "Convites FS-/FSF-, salas seguras, retomada e verificação de integridade."),
+            2 => ("AMIGOS", "Sua rede de confiança", "Adicione por nick na LAN ou por convite FSF- com aprovação explícita."),
+            3 => ("HISTÓRICO", "Transferências neste PC", "Registros locais reais. Nada é enviado para nuvem."),
+            4 => ("CONFIGURAÇÕES", "Controle real do FastSend", "Ajustes aplicáveis ao motor atual, sem opções simuladas."),
+            _ => ("SOBRE", "FastSend", "Produto, versão, segurança e diagnóstico."),
         };
 
-        _sendCard.Visible = index == 0;
-        _codeCard.Visible = index == 0;
-        _recvCard.Visible = index == 1;
+        _modeSend.Visible = index == 1;
+        _modeRecv.Visible = index == 1;
+        _homeCard.Visible = index == 0;
+        _sendCard.Visible = index == 1 && _showSendMode;
+        _codeCard.Visible = index == 1 && _showSendMode;
+        _recvCard.Visible = index == 1 && !_showSendMode;
+        _progressCard.Visible = index == 1 || _busy;
         _friendsCard.Visible = index == 2;
         _addFriendCard.Visible = index == 2;
-        _profileCard.Visible = index == 3;
+        _profileCard.Visible = index == 4;
         _updateCard.Visible = index == 4;
-        _historyCard.Visible = index == 4;
-        _progressCard.Visible = index is 0 or 1;
-        _progressCard.Location = new Point(28, index == 0 ? 604 : 544);
+        _settingsCard.Visible = index == 4;
+        _historyCard.Visible = index == 3;
+        _aboutCard.Visible = index == 5;
+        LayoutContent();
+    }
+
+    private void SetTransferMode(bool send)
+    {
+        _showSendMode = send;
+        _modeSend.Primary = send;
+        _modeRecv.Primary = !send;
+        _modeSend.Invalidate();
+        _modeRecv.Invalidate();
+        if (_homeCard != null && !_homeCard.IsDisposed)
+        {
+            _sendCard.Visible = _navTransfers.Active && send;
+            _codeCard.Visible = _navTransfers.Active && send;
+            _recvCard.Visible = _navTransfers.Active && !send;
+            LayoutContent();
+        }
+    }
+
+    private void LayoutContent()
+    {
+        var w = Math.Max(980, _content.ClientSize.Width - 56);
+        var cardW = Math.Min(1120, w);
+        void Place(Control c, int x, int y, int cw, int h) { c.Location = new Point(x, y); c.Size = new Size(cw, h); }
+        Place(_homeCard, 28, 132, cardW, 620);
+        _modeSend.Location = new Point(28, 132);
+        _modeRecv.Location = new Point(156, 132);
+        Place(_sendCard, 28, 178, cardW, 360);
+        Place(_codeCard, 28, 554, cardW, 96);
+        Place(_recvCard, 28, 178, cardW, 388);
+        Place(_progressCard, 28, _showSendMode ? 666 : 582, cardW, 320);
+        Place(_friendsCard, 28, 132, cardW, 560);
+        Place(_addFriendCard, 28, 708, cardW, 114);
+        Place(_historyCard, 28, 132, cardW, Math.Max(420, _content.ClientSize.Height - 180));
+        Place(_updateCard, 28, 132, cardW, 340);
+        Place(_profileCard, 28, 488, cardW, 420);
+        Place(_settingsCard, 28, 924, cardW, 760);
+        Place(_aboutCard, 28, 132, cardW, 520);
+        var bottom = 760;
+        if (_homeCard.Visible) bottom = _homeCard.Bottom;
+        if (_progressCard.Visible) bottom = Math.Max(bottom, _progressCard.Bottom);
+        if (_friendsCard.Visible) bottom = Math.Max(bottom, _addFriendCard.Bottom);
+        if (_historyCard.Visible) bottom = Math.Max(bottom, _historyCard.Bottom);
+        if (_settingsCard.Visible) bottom = Math.Max(bottom, _settingsCard.Bottom);
+        if (_aboutCard.Visible) bottom = Math.Max(bottom, _aboutCard.Bottom);
+        _content.AutoScrollMinSize = new Size(cardW + 56, bottom + 40);
+        if (_historyList != null) { _historyList.Location = new Point(24, 96); _historyList.Size = new Size(Math.Max(300, _historyCard.Width - 48), Math.Max(120, _historyCard.Height - 120)); }
+        if (_historySearch != null) _historySearch.Width = Math.Min(360, Math.Max(180, _historyCard.Width - 420));
+        if (_historyFilter != null) _historyFilter.Location = new Point(_historySearch.Right + 12, 52);
+        if (_recentTransfers != null) _recentTransfers.Width = Math.Max(300, _homeCard.Width - 56);
     }
 
     private void ApplyProfile(int index)
@@ -1029,11 +1284,46 @@ internal sealed class MainForm : Form
 
     private void RefreshHistory()
     {
-        var items = _settings.History.Take(6).ToArray();
+        var query = _historySearch?.Text?.Trim() ?? "";
+        var filter = _historyFilter?.SelectedItem?.ToString() ?? "Todos";
+        IEnumerable<TransferHistoryItem> q = _settings.History;
+        if (!string.IsNullOrWhiteSpace(query))
+            q = q.Where(h => (h.Name?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (h.Direction?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (h.StatusDetail?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+                || h.At.ToString("dd/MM/yyyy HH:mm").Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (h.Success ? "concluído" : "falha").Contains(query, StringComparison.OrdinalIgnoreCase));
+        q = filter switch
+        {
+            "Envios" => q.Where(h => h.Direction == "envio"),
+            "Downloads" => q.Where(h => h.Direction == "download"),
+            "Concluídos" => q.Where(h => h.Success),
+            "Falhas" => q.Where(h => !h.Success),
+            _ => q,
+        };
+        var items = q.Take(30).ToArray();
         _historyList.Text = items.Length == 0
-            ? "Nenhuma transferência registrada."
+            ? "Nenhuma transferência registrada para o filtro atual."
             : string.Join(Environment.NewLine, items.Select(h =>
-                $"{h.At:dd/MM HH:mm}  ·  {(h.Direction == "envio" ? "↑" : "↓")} {h.Name}  ·  {FormatBytes(h.Bytes)}"));
+                $"{h.At:dd/MM HH:mm}  ·  {(h.Direction == "envio" ? "↑" : "↓")} {h.Name}  ·  {FormatBytes(h.Bytes)}  ·  {(h.Success ? "concluído" : "falhou")}" +
+                (string.IsNullOrWhiteSpace(h.Duration) ? "" : $"  ·  {h.Duration}") +
+                (string.IsNullOrWhiteSpace(h.AvgSpeed) ? "" : $"  ·  {h.AvgSpeed}") +
+                (string.IsNullOrWhiteSpace(h.Path) ? "" : $"  ·  {h.Path}")));
+
+        if (_recentTransfers == null) return;
+        _recentTransfers.SuspendLayout();
+        _recentTransfers.Controls.Clear();
+        foreach (var h in _settings.History.Take(5))
+        {
+            var row = new DesignPanel { Size = new Size(Math.Max(300, _recentTransfers.Width - 24), 34), BackColor = Design.Panel2, Radius = 8, AccentBar = false, Margin = new Padding(0, 0, 0, 6) };
+            var color = h.Success ? Design.Success : Design.Danger;
+            row.Controls.Add(new Label { Text = $"{(h.Direction == "envio" ? "↑" : "↓")} {h.Name}", Font = Design.Ui(9.5f, FontStyle.Bold), ForeColor = Design.Text, BackColor = Design.Panel2, Location = new Point(10, 7), Size = new Size(row.Width - 280, 20) });
+            row.Controls.Add(new Label { Text = $"{FormatBytes(h.Bytes)} · {(h.Success ? "concluído" : "falhou")}", Font = Design.Ui(9f), ForeColor = color, BackColor = Design.Panel2, Location = new Point(row.Width - 250, 7), Size = new Size(240, 20), TextAlign = ContentAlignment.MiddleRight });
+            _recentTransfers.Controls.Add(row);
+        }
+        if (_recentTransfers.Controls.Count == 0)
+            _recentTransfers.Controls.Add(new Label { Text = "Nenhuma transferência recente.", ForeColor = Design.Muted, BackColor = Design.Panel, AutoSize = true });
+        _recentTransfers.ResumeLayout();
     }
 
     private void RefreshContacts()
@@ -1115,6 +1405,13 @@ internal sealed class MainForm : Form
         _networkStatus.Text = report.Summary;
         _networkStatus.ForeColor = report.TailscaleDetected || report.HasPublic
             ? Design.Success : Design.Warn;
+        if (_sidebarStatus != null)
+        {
+            var online = _friends?.Listening == true ? "Online" : "Offline";
+            var conn = report.TailscaleDetected ? "Tailscale" : report.HasPublic ? "Público" : report.HasPrivate ? "Rede local" : "Indisponível";
+            var internet = report.HasPublic || report.HasPrivate || report.TailscaleDetected ? "Detectada" : "Não detectada";
+            _sidebarStatus.Text = $"Status: {online}\nConexão: {conn}\nInternet: {internet}\nTransporte: {_lastTransferTransport ?? "—"}\nRTT: {(_lastTransferRttMs > 0 ? _lastTransferRttMs.ToString("0") + " ms" : "Não disponível")}\nVersão: v{UpdateService.CurrentVersion}";
+        }
     }
 
     private async void TestConnection_Click(object? sender, EventArgs e)
@@ -1192,6 +1489,73 @@ internal sealed class MainForm : Form
         _settings.SpeedLimitMb = (int)_speedLimit.Value;
         _settings.Save();
         _friends.PublicHost = _settings.PublicHost;
+        var mirror = _settingsCard.Controls.Find("DdnsMirror", true).FirstOrDefault() as Label;
+        if (mirror != null) mirror.Text = string.IsNullOrWhiteSpace(_settings.PublicHost) ? "Não configurado (configure em Transferências > Enviar)" : _settings.PublicHost;
+    }
+
+    private void SaveUiSettings()
+    {
+        _settings.AutoCheckUpdates = _settingAutoUpdate.Checked;
+        _settings.MinimizeToTray = _settingTray.Checked;
+        _settings.NotifyOnComplete = _settingNotify.Checked;
+        _settings.OverwriteDefault = _settingOverwrite.Checked;
+        _settings.StartWithWindows = _settingStartWithWindows.Checked;
+        _settings.StartMinimized = _settingStartMinimized.Checked;
+        _settings.DownloadDir = string.IsNullOrWhiteSpace(_settingDownloadDir.Text) ? null : _settingDownloadDir.Text.Trim();
+
+        try
+        {
+            StartupService.Sync(_settings.StartWithWindows, _settings.StartMinimized);
+        }
+        catch (Exception ex)
+        {
+            _settings.StartWithWindows = StartupService.IsEnabled();
+            _settingStartWithWindows.Checked = _settings.StartWithWindows;
+            AppDialog.Show("Não foi possível atualizar a inicialização com o Windows:\n" + ex.Message, "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Warning, this);
+        }
+
+        _settings.Save();
+        _force.Checked = _settings.OverwriteDefault;
+        if (!string.IsNullOrWhiteSpace(_settings.DownloadDir) && string.IsNullOrWhiteSpace(_dest.Text))
+            _dest.Text = _settings.DownloadDir;
+    }
+
+    private void RefreshDiagnosticsPanel()
+    {
+        var net = RemoteAccess.Inspect();
+        var quic = NetHelpers.IsQuicSupported ? "Suportado pelo runtime" : "Não suportado (fallback TCP)";
+        var tcp = "Disponível (porta 7777 transferência / 7778 controle)";
+        var relay = "Não configurado / Não disponível";
+        var nat = "Não disponível (detecção NAT não exposta)";
+        var loss = "Não disponível (não medido pelo motor)";
+        var updown = "Não disponível (medição não implementada)";
+        var rtt = _lastTransferRttMs > 0 ? _lastTransferRttMs.ToString("0") + " ms (última transferência)" : "Não medido";
+        var workers = "Não disponível (não exposto pelo motor)";
+        var tail = net.TailscaleDetected ? $"Detectado ({net.TailscaleIp})" : "Não detectado";
+        _diagLabel.Text =
+            $"Status TCP: {tcp}\n" +
+            $"Status QUIC: {quic}\n" +
+            $"Latência/RTT: {rtt}\n" +
+            $"Tipo de NAT: {nat}\n" +
+            $"Perda de pacotes: {loss}\n" +
+            $"Velocidade upload/download: {updown}\n" +
+            $"Status Tailscale: {tail}\n" +
+            $"Status relay: {relay}\n" +
+            $"IP privado: {(net.HasPrivate ? "detectado" : "não detectado")} | IP público: {(net.HasPublic ? "detectado" : "não detectado")}\n" +
+            $"Workers ativos: {workers}\n" +
+            $"Resumo: {net.Summary}";
+    }
+
+    private void ExportDiagnostics()
+    {
+        try
+        {
+            using var sfd = new SaveFileDialog { Filter = "Texto|*.txt", FileName = "fastsend-diagnostico.txt" };
+            if (sfd.ShowDialog(this) != DialogResult.OK) return;
+            File.WriteAllText(sfd.FileName, DiagnosticsService.Build(_store, _friends, _settings, _lastTransferTransport, _lastTransferRttMs));
+            AppDialog.Show("Diagnóstico exportado.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Information, this);
+        }
+        catch (Exception ex) { Fail(ex, "Erro ao exportar diagnóstico"); }
     }
 
     private void SetupTray()
@@ -1817,6 +2181,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex)
         {
+            RecordFailedHistory("envio", _file.Text, ex.Message);
             Fail(ex, "Erro ao criar convite");
         }
         finally
@@ -1879,6 +2244,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex)
         {
+            RecordFailedHistory("download", Path.GetFileName(destination), ex.Message);
             Fail(ex, "Erro no download");
         }
         finally
@@ -1949,6 +2315,7 @@ internal sealed class MainForm : Form
 
     private void OnStatus(TransferStatus status)
     {
+        _lastStatus = status;
         Ui(() =>
         {
             _file.Text = status.CurrentFileCount > 1 && status.CurrentFileIndex >= 0
@@ -1966,9 +2333,17 @@ internal sealed class MainForm : Form
             else if (_emaBytesPerSec <= 0) _emaBytesPerSec = instant;
             else _emaBytesPerSec = _emaBytesPerSec * 0.8 + instant * 0.2;
             var speed = _emaBytesPerSec;
+            var speedMb = speed / 1048576.0;
             _speed.Text = FormatBytes((long)speed) + "/s";
             _eta.Text = speed > 0 ? FormatTime((status.Total - status.Done) / speed) : "—";
             _conns.Text = status.Connections.ToString();
+            _speedSamples.Add(speedMb);
+            if (_speedSamples.Count > 60) _speedSamples.RemoveAt(0);
+            _speedChart.SetSamples(_speedSamples);
+            var avg = status.Done > 0 ? (status.Done / Math.Max(1, (DateTime.UtcNow - status.StartedAt).TotalSeconds)) : 0;
+            var metrics = _progressCard.Controls.Find("TransferMetrics", false).FirstOrDefault() as Label;
+            if (metrics != null)
+                metrics.Text = $"Workers ativos: Não disponível\nVelocidade média: {(avg > 0 ? FormatBytes((long)avg) + "/s" : "—")}\nPerda de pacotes: Não disponível\nTipo de NAT: Não disponível\nUpload/Download: Não disponível\nVerificação SHA-256: {(status.Text == "concluído" ? "concluída" : status.Text.Contains("integridade", StringComparison.OrdinalIgnoreCase) ? "em andamento" : "aguardando conclusão real")}";
             _lastTransferTransport = status.Transport;
             _lastTransferRttMs = status.RttMs;
             var stateText = _gate.Paused
@@ -2004,6 +2379,8 @@ internal sealed class MainForm : Form
                 if (_historyKey != key)
                 {
                     _historyKey = key;
+                    var totalElapsed = Math.Max(1, (DateTime.UtcNow - status.StartedAt).TotalSeconds);
+                    var avgSpeed = status.Total > 0 ? status.Total / totalElapsed : 0;
                     _settings.AddHistory(new TransferHistoryItem(
                         status.Mode == "send" ? "envio" : "download",
                         status.FileName,
@@ -2011,8 +2388,15 @@ internal sealed class MainForm : Form
                         true,
                         DateTime.UtcNow,
                         null,
-                        _lastTransferPath));
+                        _lastTransferPath,
+                        FormatTime(totalElapsed),
+                        avgSpeed > 0 ? FormatBytes((long)avgSpeed) + "/s" : "Não disponível",
+                        "Não disponível",
+                        $"Transporte: {status.Transport}; RTT: {(status.RttMs > 0 ? status.RttMs.ToString("0") + "ms" : "Não disponível")}"));
                     RefreshHistory();
+                    if (_settings.NotifyOnComplete)
+                        _tray?.ShowBalloonTip(2500, "FastSend", $"Transferência concluída: {status.FileName}", ToolTipIcon.Info);
+                    AppDialog.Show($"Transferência concluída.\nArquivo: {status.FileName}\nTamanho: {FormatBytes(status.Total)}\nDuração: {FormatTime(totalElapsed)}\nVelocidade média: {(avgSpeed > 0 ? FormatBytes((long)avgSpeed) + "/s" : "Não disponível")}\nTransporte: {status.Transport}\nVerificação SHA-256: concluída pelo motor", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Information, this);
                 }
             }
             else if (status.Error is null && !_busy && !_gate.Paused)
@@ -2154,15 +2538,61 @@ internal sealed class MainForm : Form
         else action();
     }
 
+    private void RecordFailedHistory(string direction, string name, string? error)
+    {
+        var key = "fail|" + direction + "|" + name + "|" + DateTime.UtcNow.ToString("yyyyMMddHHmm");
+        if (_historyKey == key) return;
+        _historyKey = key;
+        _lastFailureMode = direction;
+        var s = _lastStatus;
+        var elapsed = s != null ? Math.Max(1, (DateTime.UtcNow - s.StartedAt).TotalSeconds) : 0;
+        var avg = s != null && elapsed > 0 ? s.Done / elapsed : 0;
+        _settings.AddHistory(new TransferHistoryItem(
+            direction,
+            string.IsNullOrWhiteSpace(name) ? "—" : name,
+            s?.Done ?? 0,
+            false,
+            DateTime.UtcNow,
+            null,
+            _lastTransferPath,
+            elapsed > 0 ? FormatTime(elapsed) : "Não disponível",
+            avg > 0 ? FormatBytes((long)avg) + "/s" : "Não disponível",
+            "Não disponível",
+            string.IsNullOrWhiteSpace(error) ? "Falha" : "Falha: " + error));
+        RefreshHistory();
+    }
+
     private void Fail(Exception ex, string title)
     {
         AppLog.Error(ex, title);
-        AppDialog.Show(ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
-        Ui(() =>
+        void Show()
         {
             _chipStatus.Text = "Erro";
             _chipStatus.DotColor = Design.Danger;
-        });
+            _status.Text = "erro: " + ex.Message;
+            var choice = AppDialog.Show(
+                ex.Message + "\n\nSim = tentar novamente\nNão = abrir pasta\nCancelar = ver diagnóstico",
+                title, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Error, this);
+            if (choice == DialogResult.Yes)
+            {
+                if (_lastFailureMode == "download") Download_Click(null, EventArgs.Empty);
+                else if (_lastFailureMode == "envio") Create_Click(null, EventArgs.Empty);
+            }
+            else if (choice == DialogResult.No)
+            {
+                var path = _lastTransferPath;
+                if (!string.IsNullOrWhiteSpace(path))
+                {
+                    try { Process.Start(new ProcessStartInfo("explorer.exe", File.Exists(path) ? $"/select,\"{path}\"" : $"\"{path}\"") { UseShellExecute = true }); } catch { }
+                }
+            }
+            else if (choice == DialogResult.Cancel)
+            {
+                ShowSection(4);
+                RefreshDiagnosticsPanel();
+            }
+        }
+        if (InvokeRequired) BeginInvoke(Show); else Show();
     }
 
     private static void TryCopy(string text)
@@ -2192,7 +2622,7 @@ internal sealed class MainForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (!_allowClose && e.CloseReason == CloseReason.UserClosing)
+        if (!_allowClose && e.CloseReason == CloseReason.UserClosing && _settings.MinimizeToTray)
         {
             e.Cancel = true;
             Hide();

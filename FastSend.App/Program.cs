@@ -19,7 +19,8 @@ internal static class Program
             return;
         }
 
+        var startMinimized = args.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm());
+        Application.Run(new MainForm(startMinimized));
     }
 }
