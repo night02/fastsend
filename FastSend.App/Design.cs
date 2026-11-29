@@ -27,6 +27,11 @@ internal static class Design
     public const int Radius = 12;
     public const int RadiusSm = 8;
 
+    // Medidas únicas para todos os campos selecionáveis/.editáveis da interface.
+    public const int FieldHeight = 44;
+    public const float FieldFontSize = 11f;
+    public const int ComboRowHeight = 38;
+
     public static Font Ui(float size, FontStyle style = FontStyle.Regular) =>
         new("Segoe UI", size, style);
 

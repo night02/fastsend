@@ -33,14 +33,13 @@ internal sealed class QrForm : Form
         _qr.SizeMode = PictureBoxSizeMode.Zoom;
         Controls.Add(_qr);
 
-        var codeBox = new TextBox
+        var codeBox = new DarkInput
         {
             Location = new Point(24, 404),
             Size = new Size(412, 66),
             BackColor = Design.Bg,
             ForeColor = Design.Text,
-            BorderStyle = BorderStyle.FixedSingle,
-            Font = Design.Mono(9),
+            Font = Design.Mono(10.5f),
             Multiline = true,
             ReadOnly = true,
             Text = code,

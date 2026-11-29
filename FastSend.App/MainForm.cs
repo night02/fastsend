@@ -309,26 +309,26 @@ internal sealed class MainForm : Form
         content.Controls.Add(_chipUpdate);
 
         // Envio
-        _sendCard = MakeCard(28, 140, 1000, 320);
+        _sendCard = MakeCard(28, 140, 1000, 336);
         _sendCard.Controls.Add(MakeCardHead("01", "Origem da transferência", "O host é quem está com o arquivo.", "PASTA / ARQUIVO", 1000));
-        _source = MakeInput(24, 76, 660, 44);
+        _source = MakeInput(24, 72, 660, Design.FieldHeight);
         _source.ReadOnly = true;
         _sendCard.Controls.Add(_source);
-        var pickFolder = MakeButton("Escolher pasta", 696, 76, 140, 44);
+        var pickFolder = MakeButton("Escolher pasta", 696, 72, 140, 44);
         pickFolder.Click += PickFolder_Click;
         _sendCard.Controls.Add(pickFolder);
-        var pickFile = MakeButton("Escolher arquivo", 848, 76, 128, 44);
+        var pickFile = MakeButton("Escolher arquivo", 848, 72, 128, 44);
         pickFile.Click += PickFile_Click;
         _sendCard.Controls.Add(pickFile);
 
-        _sendCard.Controls.Add(MakeFieldLabel("Porta", 24, 138));
-        _port = MakeNumber(24, 164, 110, 34, 7777, 1024, 65535);
+        _sendCard.Controls.Add(MakeFieldLabel("Porta", 24, 126));
+        _port = MakeNumber(24, 150, 110, Design.FieldHeight, 7777, 1024, 65535);
         _sendCard.Controls.Add(_port);
-        _sendCard.Controls.Add(MakeFieldLabel("Chunk (MB)", 150, 138));
-        _chunk = MakeNumber(150, 164, 110, 34, 32, 1, 255);
+        _sendCard.Controls.Add(MakeFieldLabel("Chunk (MB)", 150, 126));
+        _chunk = MakeNumber(150, 150, 110, Design.FieldHeight, 32, 1, 255);
         _sendCard.Controls.Add(_chunk);
-        _sendCard.Controls.Add(MakeFieldLabel("Perfil de conexão", 286, 138));
-        _profile = MakeCombo(286, 164, 260, 34);
+        _sendCard.Controls.Add(MakeFieldLabel("Perfil de conexão", 286, 126));
+        _profile = MakeCombo(286, 150, 260, Design.FieldHeight);
         _profile.Items.AddRange(new object[] { "LAN / Gigabit", "500 Mbps (recomendado)", "Internet instável" });
         _sendCard.Controls.Add(_profile);
         _hint = new Label
@@ -338,38 +338,38 @@ internal sealed class MainForm : Form
             ForeColor = Design.Accent,
             BackColor = Design.Panel,
             TextAlign = ContentAlignment.MiddleRight,
-            Location = new Point(580, 162),
-            Size = new Size(210, 38),
+            Location = new Point(580, 150),
+            Size = new Size(210, 44),
         };
         _sendCard.Controls.Add(_hint);
 
-        _sendCard.Controls.Add(MakeFieldLabel("Endereço público / DDNS (opcional)", 24, 214));
-        _publicHost = MakeInput(24, 238, 320, 34);
+        _sendCard.Controls.Add(MakeFieldLabel("Endereço público / DDNS (opcional)", 24, 206, 300));
+        _publicHost = MakeInput(24, 230, 320, Design.FieldHeight);
         _publicHost.Text = _settings.PublicHost;
         _sendCard.Controls.Add(_publicHost);
-        _sendCard.Controls.Add(MakeFieldLabel("Limite MB/s", 360, 214));
-        _speedLimit = MakeNumber(360, 238, 90, 34, _settings.SpeedLimitMb, 0, 1024);
+        _sendCard.Controls.Add(MakeFieldLabel("Limite MB/s", 360, 206));
+        _speedLimit = MakeNumber(360, 230, 90, Design.FieldHeight, _settings.SpeedLimitMb, 0, 1024);
         _sendCard.Controls.Add(_speedLimit);
-        _testConnection = MakeButton("Testar conexão", 464, 238, 150, 34);
+        _testConnection = MakeButton("Testar conexão", 464, 230, 150, Design.FieldHeight);
         _testConnection.Click += TestConnection_Click;
         _sendCard.Controls.Add(_testConnection);
         _networkStatus = new Label
         {
             Text = "Rede: detectando...",
-            Font = Design.Ui(9),
+            Font = Design.Ui(9.5f),
             ForeColor = Design.Muted,
             BackColor = Design.Panel,
-            Location = new Point(628, 222),
-            Size = new Size(348, 50),
+            Location = new Point(628, 208),
+            Size = new Size(348, 66),
         };
         _sendCard.Controls.Add(_networkStatus);
 
-        _create = MakeButton("Criar convite e hospedar", 646, 274, 330, 36, true);
+        _create = MakeButton("Criar convite e hospedar", 646, 286, 330, Design.FieldHeight, true);
         _create.Click += Create_Click;
         _sendCard.Controls.Add(_create);
         content.Controls.Add(_sendCard);
 
-        _codeCard = MakeCard(28, 472, 1000, 92);
+        _codeCard = MakeCard(28, 488, 1000, 92);
         _codeCard.Controls.Add(new Label
         {
             Text = "CONVITE GERADO",
@@ -388,10 +388,10 @@ internal sealed class MainForm : Form
             Location = new Point(252, 12),
             Size = new Size(500, 18),
         });
-        _code = MakeInput(24, 42, 820, 38);
-        _code.Font = Design.Mono(10);
+        _code = MakeInput(24, 40, 820, Design.FieldHeight);
+        _code.Font = Design.Mono(Design.FieldFontSize);
         _codeCard.Controls.Add(_code);
-        _copyCode = MakeButton("Copiar", 856, 42, 120, 38);
+        _copyCode = MakeButton("Copiar", 856, 40, 120, Design.FieldHeight);
         _copyCode.Click += (_, _) => TryCopy(_code.Text);
         _codeCard.Controls.Add(_copyCode);
         content.Controls.Add(_codeCard);
@@ -399,17 +399,17 @@ internal sealed class MainForm : Form
         // Recebimento
         _recvCard = MakeCard(28, 140, 1000, 370);
         _recvCard.Controls.Add(MakeCardHead("01", "Entrar com convite", "Cole o FS-... recebido e escolha onde salvar.", "DOWNLOAD", 1000));
-        _recvCode = MakeInput(24, 76, 760, 44);
-        _recvCode.Font = Design.Mono(10);
+        _recvCode = MakeInput(24, 76, 760, Design.FieldHeight);
+        _recvCode.Font = Design.Mono(Design.FieldFontSize);
         _recvCard.Controls.Add(_recvCode);
-        var paste = MakeButton("Colar", 796, 76, 180, 44);
+        var paste = MakeButton("Colar", 796, 76, 180, Design.FieldHeight);
         paste.Click += Paste_Click;
         _recvCard.Controls.Add(paste);
 
-        _recvCard.Controls.Add(MakeFieldLabel("Salvar em", 24, 136));
-        _dest = MakeInput(24, 162, 620, 42);
+        _recvCard.Controls.Add(MakeFieldLabel("Salvar em", 24, 130));
+        _dest = MakeInput(24, 154, 620, Design.FieldHeight);
         _recvCard.Controls.Add(_dest);
-        var pickDest = MakeButton("Escolher pasta", 656, 162, 140, 42);
+        var pickDest = MakeButton("Escolher pasta", 656, 154, 140, Design.FieldHeight);
         pickDest.Click += PickDest_Click;
         _recvCard.Controls.Add(pickDest);
         _force = new DarkCheckBox
@@ -417,20 +417,20 @@ internal sealed class MainForm : Form
             Text = "Sobrescrever",
             ForeColor = Design.Muted,
             BackColor = Design.Panel,
-            Font = Design.Ui(9.5f),
-            Location = new Point(812, 166),
-            Size = new Size(164, 34),
+            Font = Design.Ui(10),
+            Location = new Point(812, 158),
+            Size = new Size(164, 36),
         };
         _recvCard.Controls.Add(_force);
 
-        _recvCard.Controls.Add(MakeFieldLabel("Conexões", 24, 220));
-        _workers = MakeNumber(24, 244, 110, 34, 12, 1, 32);
+        _recvCard.Controls.Add(MakeFieldLabel("Conexões", 24, 214));
+        _workers = MakeNumber(24, 238, 110, Design.FieldHeight, 12, 1, 32);
         _recvCard.Controls.Add(_workers);
-        _recvCard.Controls.Add(MakeFieldLabel("Perfil", 150, 220));
-        _recvProfile = MakeCombo(150, 244, 280, 34);
+        _recvCard.Controls.Add(MakeFieldLabel("Perfil", 150, 214));
+        _recvProfile = MakeCombo(150, 238, 280, Design.FieldHeight);
         _recvProfile.Items.AddRange(new object[] { "LAN / Gigabit", "500 Mbps (recomendado)", "Internet instável" });
         _recvCard.Controls.Add(_recvProfile);
-        _download = MakeButton("Baixar agora", 570, 226, 406, 58, true);
+        _download = MakeButton("Baixar agora", 570, 232, 406, 58, true);
         _download.Click += Download_Click;
         _recvCard.Controls.Add(_download);
         _recvCard.Controls.Add(new Label
@@ -469,10 +469,10 @@ internal sealed class MainForm : Form
             Size = new Size(332, 174),
         };
         _friendsCard.Controls.Add(_friendStatus);
-        _resendFriend = MakeButton("Reenviar pedido", 644, 432, 160, 30);
+        _resendFriend = MakeButton("Reenviar pedido", 644, 430, 160, 34);
         _resendFriend.Click += ResendFriend_Click;
         _friendsCard.Controls.Add(_resendFriend);
-        _checkFriend = MakeButton("Verificar status", 816, 432, 160, 30);
+        _checkFriend = MakeButton("Verificar status", 816, 430, 160, 34);
         _checkFriend.Click += CheckFriend_Click;
         _friendsCard.Controls.Add(_checkFriend);
         content.Controls.Add(_friendsCard);
@@ -487,10 +487,10 @@ internal sealed class MainForm : Form
             Location = new Point(24, 14),
             Size = new Size(300, 18),
         });
-        _friendCode = MakeInput(24, 42, 700, 46);
-        _friendCode.Font = Design.Mono(9.5f);
+        _friendCode = MakeInput(24, 40, 700, Design.FieldHeight);
+        _friendCode.Font = Design.Mono(Design.FieldFontSize);
         _addFriendCard.Controls.Add(_friendCode);
-        _addFriend = MakeButton("Enviar pedido", 740, 42, 236, 46, true);
+        _addFriend = MakeButton("Enviar pedido", 740, 40, 236, Design.FieldHeight, true);
         _addFriend.Click += AddFriend_Click;
         _addFriendCard.Controls.Add(_addFriend);
         content.Controls.Add(_addFriendCard);
@@ -508,7 +508,7 @@ internal sealed class MainForm : Form
         };
         _profileCard.Controls.Add(_avatar);
         _profileCard.Controls.Add(MakeFieldLabel("Nickname", 164, 84));
-        _nickname = MakeInput(164, 110, 360, 44);
+        _nickname = MakeInput(164, 110, 360, Design.FieldHeight);
         _nickname.Text = _store.Profile.Nickname;
         _profileCard.Controls.Add(_nickname);
         _profileId = new Label
@@ -640,7 +640,7 @@ internal sealed class MainForm : Form
             Size = new Size(952, 104),
             BackColor = Design.Bg,
             ForeColor = Design.Muted,
-            Font = Design.Ui(9.5f),
+            Font = Design.Ui(10.5f),
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
@@ -692,7 +692,7 @@ internal sealed class MainForm : Form
         content.Controls.Add(_flowCard);
 
         // Progresso
-        _progressCard = MakeCard(28, 580, 1000, 156);
+        _progressCard = MakeCard(28, 596, 1000, 156);
         _file = new Label
         {
             Text = "—",
@@ -1727,23 +1727,23 @@ internal sealed class MainForm : Form
         BackColor = Design.Panel,
     };
 
-    private static Label MakeFieldLabel(string text, int x, int y) => new()
+    private static Label MakeFieldLabel(string text, int x, int y, int w = 220) => new()
     {
         Text = text,
-        Font = Design.Ui(9.5f, FontStyle.Bold),
+        Font = Design.Ui(10, FontStyle.Bold),
         ForeColor = Design.Faint,
         BackColor = Design.Panel,
         Location = new Point(x, y),
-        Size = new Size(170, 20),
+        Size = new Size(w, 20),
     };
 
-    private static TextBox MakeInput(int x, int y, int w, int h) => new DarkInput
+    private static TextBox MakeInput(int x, int y, int w, int h = Design.FieldHeight) => new DarkInput
     {
         Location = new Point(x, y),
         Size = new Size(w, h),
         BackColor = Design.Bg,
         ForeColor = Design.Text,
-        Font = Design.Ui(10),
+        Font = Design.Ui(Design.FieldFontSize),
     };
 
     private static DarkNumberBox MakeNumber(int x, int y, int w, int h, int value, int min, int max) => new()
@@ -1755,7 +1755,7 @@ internal sealed class MainForm : Form
         Minimum = min,
         Maximum = max,
         Value = value,
-        Font = Design.Ui(10),
+        Font = Design.Ui(Design.FieldFontSize),
     };
 
     private static DarkCombo MakeCombo(int x, int y, int w, int h) => new()
@@ -1764,7 +1764,7 @@ internal sealed class MainForm : Form
         Size = new Size(w, h),
         BackColor = Design.Bg,
         ForeColor = Design.Text,
-        Font = Design.Ui(10),
+        Font = Design.Ui(Design.FieldFontSize),
     };
 
     private static RoundedButton MakeButton(string text, int x, int y, int w, int h, bool primary = false) => new()

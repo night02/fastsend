@@ -597,8 +597,9 @@ internal sealed class DarkInput : TextBox
         BorderStyle = BorderStyle.None;
         BackColor = Design.Bg;
         ForeColor = Design.Text;
-        Font = Design.Ui(10);
-        Padding = new Padding(10, 8, 10, 8);
+        Font = Design.Ui(Design.FieldFontSize);
+        Padding = new Padding(12, 6, 12, 6);
+        MinimumSize = new Size(80, Design.FieldHeight);
     }
 
     protected override void WndProc(ref Message m)
@@ -609,7 +610,7 @@ internal sealed class DarkInput : TextBox
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var rect = new Rectangle(0, 0, Width - 1, Height - 1);
         using var path = UiShapes.RoundedRect(rect, Design.RadiusSm);
-        using var pen = new Pen(!Enabled ? Design.Faint : Focused ? Design.Accent : Design.Border, 1.2f);
+        using var pen = new Pen(!Enabled ? Design.Faint : Focused ? Design.Accent : Design.Border, 1.4f);
         g.DrawPath(pen, path);
     }
 }
@@ -784,14 +785,14 @@ internal sealed class DarkNumberBox : Control
                  ControlStyles.OptimizedDoubleBuffer, true);
         BackColor = Design.Bg;
         ForeColor = Design.Text;
-        Font = Design.Ui(10);
+        Font = Design.Ui(Design.FieldFontSize);
 
-        _text.Location = new Point(7, 3);
+        _text.Location = new Point(12, 12);
         _text.BorderStyle = BorderStyle.None;
         _text.BackColor = Design.Bg;
         _text.ForeColor = Design.Text;
         _text.Font = Font;
-        _text.Width = 60;
+        _text.Size = new Size(60, 20);
         _text.TextChanged += (_, _) =>
         {
             if (_updating) return;
@@ -813,7 +814,7 @@ internal sealed class DarkNumberBox : Control
         Controls.Add(_up);
         Controls.Add(_down);
 
-        Size = new Size(100, 32);
+        Size = new Size(100, Design.FieldHeight);
     }
 
     public override bool Focused => base.Focused || _text.Focused;
@@ -822,13 +823,15 @@ internal sealed class DarkNumberBox : Control
     {
         base.OnLayout(e);
         if (_up is null || _down is null) return;
-        _text.Location = new Point(7, 3);
-        _text.Width = Math.Max(20, Width - 32);
-        _text.Height = Math.Max(18, Height - 6);
-        _up.Location = new Point(Width - 22, 1);
-        _up.Size = new Size(20, Math.Max(8, Height / 2 - 1));
-        _down.Location = new Point(Width - 22, Height / 2);
-        _down.Size = new Size(20, Math.Max(8, Height - Height / 2 - 1));
+        var spinnerWidth = 30;
+        // TextBox de uma linha mantém altura fixa pelo Windows; centralizamos
+        // manualmente o texto dentro do campo de 44 px.
+        _text.Location = new Point(12, Math.Max(0, (Height - _text.Height) / 2));
+        _text.Width = Math.Max(30, Width - spinnerWidth - 20);
+        _up.Location = new Point(Width - spinnerWidth - 2, 2);
+        _up.Size = new Size(spinnerWidth, Math.Max(12, Height / 2 - 3));
+        _down.Location = new Point(Width - spinnerWidth - 2, Height / 2 + 1);
+        _down.Size = new Size(spinnerWidth, Math.Max(12, Height - Height / 2 - 3));
     }
 
     public void Step(int delta)
@@ -843,6 +846,13 @@ internal sealed class DarkNumberBox : Control
     {
         if (e.Button == MouseButtons.Left && !_text.Bounds.Contains(e.Location)) _text.Focus();
         base.OnMouseDown(e);
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        if (Enabled) Step(e.Delta > 0 ? 1 : -1);
+        if (e is HandledMouseEventArgs handled) handled.Handled = true;
+        base.OnMouseWheel(e);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e) { }
@@ -888,12 +898,12 @@ internal sealed class DarkNumberBox : Control
             var cy = Height / 2;
             var dir = _up ? -1 : 1;
             var fore = !Enabled ? Design.Faint : _hover ? Design.Accent2 : Design.Muted;
-            using var pen = new Pen(fore, 2);
+            using var pen = new Pen(fore, 2.2f);
             e.Graphics.DrawLines(pen, new[]
             {
-                new Point(cx - 4, cy + dir * 1),
-                new Point(cx, cy - dir * 3),
-                new Point(cx + 4, cy + dir * 1),
+                new Point(cx - 5, cy + dir * 1),
+                new Point(cx, cy - dir * 4),
+                new Point(cx + 5, cy + dir * 1),
             });
         }
     }
@@ -932,30 +942,22 @@ internal sealed class DarkCombo : Control
                  ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
         BackColor = Design.Bg;
         ForeColor = Design.Text;
-        Font = Design.Ui(10);
-        Size = new Size(190, 32);
+        Font = Design.Ui(Design.FieldFontSize);
+        Size = new Size(190, Design.FieldHeight);
         Cursor = Cursors.Hand;
     }
 
-    protected override void OnMouseDown(MouseEventArgs e)
-    {
-        if (_popup is not null)
-        {
-            _suppressClick = true;
-            ClosePopup();
-        }
-        base.OnMouseDown(e);
-    }
-
-    protected override void OnClick(EventArgs e)
+    private void TogglePopup()
     {
         if (!Enabled) return;
-        if (_suppressClick || Environment.TickCount64 - _lastPopupCloseTick < 250)
+        if (_popup is not null)
         {
-            _suppressClick = false;
-            base.OnClick(e);
+            ClosePopup();
             return;
         }
+
+        // Evita reabrir logo após o popup ter sido fechado pelo clique no próprio combo.
+        if (Environment.TickCount64 - _lastPopupCloseTick < 120) return;
 
         var popup = new ComboPopup(this);
         _popup = popup;
@@ -969,6 +971,25 @@ internal sealed class DarkCombo : Control
         if (owner is null) popup.Show();
         else popup.Show(owner);
         Invalidate();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button == MouseButtons.Left)
+        {
+            TogglePopup();
+            _suppressClick = true;
+        }
+    }
+
+    protected override void OnClick(EventArgs e)
+    {
+        if (_suppressClick)
+        {
+            _suppressClick = false;
+            return;
+        }
         base.OnClick(e);
     }
 
@@ -986,8 +1007,7 @@ internal sealed class DarkCombo : Control
                 break;
             case Keys.Enter:
             case Keys.Space:
-                if (_popup is not null) ClosePopup();
-                else OnClick(EventArgs.Empty);
+                TogglePopup();
                 e.SuppressKeyPress = true;
                 break;
             case Keys.Escape:
@@ -1029,19 +1049,19 @@ internal sealed class DarkCombo : Control
         e.Graphics.DrawPath(pen, path);
 
         TextRenderer.DrawText(e.Graphics, SelectedText, Font,
-            new Rectangle(9, 0, Math.Max(1, Width - 34), Height),
+            new Rectangle(12, 0, Math.Max(1, Width - 46), Height),
             Enabled ? ForeColor : Design.Faint,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
 
-        var cx = Width - 18;
+        var cx = Width - 22;
         var cy = Height / 2;
         var arrowColor = Enabled ? Design.Muted : Design.Faint;
-        using var arrow = new Pen(arrowColor, 2);
+        using var arrow = new Pen(arrowColor, 2.2f);
         e.Graphics.DrawLines(arrow, new[]
         {
-            new Point(cx - 4, cy - 1),
+            new Point(cx - 5, cy - 2),
             new Point(cx, cy + 3),
-            new Point(cx + 4, cy - 1),
+            new Point(cx + 5, cy - 2),
         });
     }
 
@@ -1066,7 +1086,8 @@ internal sealed class DarkCombo : Control
 
     private sealed class ComboPopup : Form
     {
-        private const int RowHeight = 30;
+        private const int RowHeight = Design.ComboRowHeight;
+        private const int RowTop = 6;
         private readonly DarkCombo _owner;
         private readonly Panel _list;
         private int _hover = -1;
@@ -1080,8 +1101,8 @@ internal sealed class DarkCombo : Control
             BackColor = Design.Panel;
             ForeColor = Design.Text;
             KeyPreview = true;
-            Location = owner.PointToScreen(new Point(0, owner.Height + 3));
-            Size = new Size(owner.Width, Math.Max(RowHeight, owner.Items.Count * RowHeight) + 10);
+            Location = owner.PointToScreen(new Point(0, owner.Height + 4));
+            Size = new Size(owner.Width, Math.Max(RowHeight, owner.Items.Count * RowHeight) + RowTop * 2);
 
             _list = new ComboListPanel { Dock = DockStyle.Fill, BackColor = Design.Panel };
             _list.Paint += List_Paint;
@@ -1110,17 +1131,18 @@ internal sealed class DarkCombo : Control
 
             for (var i = 0; i < _owner.Items.Count; i++)
             {
-                var row = new Rectangle(5, 5 + i * RowHeight, Width - 11, RowHeight - 2);
+                var row = new Rectangle(6, RowTop + i * RowHeight, Width - 13, RowHeight - 4);
                 if (i == _owner.SelectedIndex || i == _hover)
                 {
                     var color = i == _owner.SelectedIndex ? Design.Panel3 : Design.Panel2;
                     using var selected = new SolidBrush(color);
-                    using var selectedPath = UiShapes.RoundedRect(row, 7);
+                    using var selectedPath = UiShapes.RoundedRect(row, 8);
                     e.Graphics.FillPath(selected, selectedPath);
                 }
-                TextRenderer.DrawText(e.Graphics, _owner.Items[i], _owner.Font, row,
+                TextRenderer.DrawText(e.Graphics, _owner.Items[i], _owner.Font,
+                    new Rectangle(row.X + 10, row.Y, row.Width - 10, row.Height),
                     i == _owner.SelectedIndex ? Design.TextStrong : Design.Muted,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                 if (i < _owner.Items.Count - 1)
                 {
                     using var line = new Pen(Color.FromArgb(18, 255, 255, 255));
@@ -1131,7 +1153,7 @@ internal sealed class DarkCombo : Control
 
         private void List_MouseMove(object? sender, MouseEventArgs e)
         {
-            var index = (e.Y - 5) / RowHeight;
+            var index = (e.Y - RowTop) / RowHeight;
             if (index < 0 || index >= _owner.Items.Count) index = -1;
             if (index == _hover) return;
             _hover = index;
@@ -1140,7 +1162,7 @@ internal sealed class DarkCombo : Control
 
         private void List_MouseDown(object? sender, MouseEventArgs e)
         {
-            var index = (e.Y - 5) / RowHeight;
+            var index = (e.Y - RowTop) / RowHeight;
             if (index < 0 || index >= _owner.Items.Count) return;
             _owner.SelectedIndex = index;
             Close();

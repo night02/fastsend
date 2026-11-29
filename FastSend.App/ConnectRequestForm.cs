@@ -2,7 +2,7 @@ namespace FastSend.App;
 
 internal sealed class ConnectRequestForm : Form
 {
-    private readonly TextBox _destination = new();
+    private readonly DarkInput _destination = new();
     private readonly System.Windows.Forms.Timer _timer;
 
     public string Destination => _destination.Text.Trim();
@@ -63,11 +63,10 @@ internal sealed class ConnectRequestForm : Form
         });
 
         _destination.Location = new Point(24, 144);
-        _destination.Size = new Size(380, 34);
+        _destination.Size = new Size(380, Design.FieldHeight);
         _destination.BackColor = Design.Bg;
         _destination.ForeColor = Design.Text;
-        _destination.BorderStyle = BorderStyle.FixedSingle;
-        _destination.Font = Design.Ui(10);
+        _destination.Font = Design.Ui(Design.FieldFontSize);
         _destination.ReadOnly = true;
         _destination.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "FastSend");
         Controls.Add(_destination);
@@ -76,7 +75,7 @@ internal sealed class ConnectRequestForm : Form
         {
             Text = "Escolher",
             Location = new Point(414, 144),
-            Size = new Size(100, 34),
+            Size = new Size(100, Design.FieldHeight),
         };
         pick.Click += (_, _) =>
         {

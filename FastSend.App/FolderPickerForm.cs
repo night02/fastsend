@@ -7,7 +7,7 @@ namespace FastSend.App;
 internal sealed class FolderPickerForm : Form
 {
     private readonly TreeView _tree = new();
-    private readonly TextBox _path = new();
+    private readonly DarkInput _path = new();
 
     public string SelectedPath => _path.Text.Trim();
 
@@ -33,19 +33,18 @@ internal sealed class FolderPickerForm : Form
         });
 
         _path.Location = new Point(20, 42);
-        _path.Size = new Size(510, 34);
+        _path.Size = new Size(510, Design.FieldHeight);
         _path.BackColor = Design.Bg;
         _path.ForeColor = Design.Text;
-        _path.BorderStyle = BorderStyle.FixedSingle;
-        _path.Font = Design.Ui(10);
+        _path.Font = Design.Ui(Design.FieldFontSize);
         _path.Text = initialPath;
         Controls.Add(_path);
 
-        Controls.Add(MakeButton("OK", 545, 42, 85, 34, true));
-        Controls.Add(MakeButton("Cancelar", 640, 42, 90, 34));
+        Controls.Add(MakeButton("OK", 545, 42, 85, Design.FieldHeight, true));
+        Controls.Add(MakeButton("Cancelar", 640, 42, 90, Design.FieldHeight));
 
-        _tree.Location = new Point(20, 92);
-        _tree.Size = new Size(710, 380);
+        _tree.Location = new Point(20, 100);
+        _tree.Size = new Size(710, 376);
         _tree.BackColor = Design.Bg;
         _tree.ForeColor = Design.Text;
         _tree.BorderStyle = BorderStyle.FixedSingle;
@@ -62,8 +61,8 @@ internal sealed class FolderPickerForm : Form
             Text = "Dica: você também pode digitar o caminho completo acima.",
             Font = Design.Ui(9),
             ForeColor = Design.Faint,
-            Location = new Point(20, 484),
-            Size = new Size(700, 20),
+            Location = new Point(20, 490),
+            Size = new Size(700, 22),
         });
 
         LoadDrives();
