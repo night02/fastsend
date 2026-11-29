@@ -41,6 +41,30 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem dist\FastSend.exe | Select-Object Name, Length
 
+      - name: Validar executável publicado
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path dist\FastSend.exe).Path
+          $test = Start-Process -FilePath $exe -ArgumentList '--selftest' -WorkingDirectory (Resolve-Path dist).Path -Wait -PassThru -NoNewWindow
+          if ($test.ExitCode -ne 0) { exit $test.ExitCode }
+          Get-Content dist\selftest.txt
+          if (-not (Select-String -Path dist\selftest.txt -Pattern '^OK:' -Quiet)) {
+            throw 'Selftest de transferência falhou.'
+          }
+          $friend = Start-Process -FilePath $exe -ArgumentList '--friend-selftest' -WorkingDirectory (Resolve-Path dist).Path -Wait -PassThru -NoNewWindow
+          if ($friend.ExitCode -ne 0) { exit $friend.ExitCode }
+          if (-not (Select-String -Path dist\friend-selftest.txt -Pattern '^OK:' -Quiet)) {
+            throw 'Selftest de amizade falhou.'
+          }
+          Remove-Item dist\selftest.txt, dist\friend-selftest.txt -Force
+
+      - name: Gerar checksum SHA-256
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash dist\FastSend.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  FastSend.exe" | Set-Content dist\FastSend.exe.sha256 -NoNewline -Encoding ascii
+          Get-Content dist\FastSend.exe.sha256
+
       - name: Criar release com o exe
         uses: softprops/action-gh-release@v2
         with:
@@ -49,7 +73,11 @@ jobs:
             Executável Windows self-contained. Não precisa de Node, npm nem .NET instalado.
 
             O app atualiza sozinho: ao abrir, verifica esta release, baixa `FastSend.exe`,
-            substitui o executável e relança automaticamente.
-          files: dist/FastSend.exe
+            substitui o executável e relança automaticamente. O download só é instalado
+            quando o SHA-256 publicado na release confere.
+
+          files: |
+            dist/FastSend.exe
+            dist/FastSend.exe.sha256
           fail_on_unmatched_files: true
           generate_release_notes: true

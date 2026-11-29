@@ -12,8 +12,13 @@ internal sealed class MainForm : Form
     };
 
     private Sender? _sender;
+    private readonly TransferGate _gate = new();
     private readonly ProfileStore _store;
+    private readonly LocalSettings _settings;
     private readonly FriendService _friends;
+    private NotifyIcon _tray = null!;
+    private bool _allowClose;
+    private string? _historyKey;
     private bool _busy;
     private UpdateInfo? _pendingUpdate;
     private bool _updating;
@@ -23,6 +28,7 @@ internal sealed class MainForm : Form
     private readonly StatusChip _chipStatus;
     private readonly StatusChip _chipUpdate;
     private readonly StatusChip _chipProfile;
+    private readonly StatusChip _chipNetwork;
 
     private readonly NavButton _navSend;
     private readonly NavButton _navRecv;
@@ -49,6 +55,10 @@ internal sealed class MainForm : Form
     private readonly DarkNumberBox _chunk;
     private readonly DarkCombo _profile;
     private readonly Label _hint;
+    private readonly TextBox _publicHost;
+    private readonly DarkNumberBox _speedLimit;
+    private readonly Button _testConnection;
+    private readonly Label _networkStatus;
     private readonly Button _create;
     private readonly TextBox _code;
     private readonly Button _copyCode;
@@ -65,6 +75,8 @@ internal sealed class MainForm : Form
     private readonly Label _friendStatus;
     private readonly Button _addFriend;
     private readonly Button _makeFriendInvite;
+    private readonly Button _resendFriend;
+    private readonly Button _checkFriend;
 
     private readonly AvatarCircle _avatar;
     private readonly TextBox _nickname;
@@ -78,6 +90,7 @@ internal sealed class MainForm : Form
     private readonly TextBox _notes;
     private readonly Button _checkUpdate;
     private readonly Button _installUpdate;
+    private readonly Button _copyDiagnostics;
 
     private readonly MeterHost _progressTrack;
     private readonly GradientPanel _progressFill;
@@ -88,16 +101,19 @@ internal sealed class MainForm : Form
     private readonly Label _eta;
     private readonly Label _conns;
     private readonly Label _status;
+    private readonly Button _pause;
 
     public MainForm()
     {
         _store = new ProfileStore();
+        _settings = LocalSettings.Load();
         _avatarColor = _store.Profile.AvatarColor;
 
         Text = "FastSend";
         Size = new Size(1280, 820);
-        MinimumSize = Size;
-        MaximumSize = Size;
+        MinimumSize = new Size(1024, 680);
+        MaximumSize = Size.Empty;
+        AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.None;
         BackColor = Design.Bg;
@@ -114,7 +130,7 @@ internal sealed class MainForm : Form
             ForeColor = Design.TextStrong,
             BackColor = Design.BgSoft,
             Location = new Point(64, 16),
-            Size = new Size(52, 26),
+            Size = new Size(64, 26),
         });
         top.Controls.Add(new Label
         {
@@ -123,48 +139,62 @@ internal sealed class MainForm : Form
             ForeColor = Design.Accent,
             BackColor = Design.BgSoft,
             Location = new Point(112, 16),
-            Size = new Size(56, 26),
+            Size = new Size(64, 26),
         });
         top.Controls.Add(new StatusChip
         {
             Text = "v" + UpdateService.CurrentVersion,
-            Location = new Point(180, 16),
-            Size = new Size(86, 28),
+            Location = new Point(184, 16),
+            Size = new Size(104, 28),
             DotColor = Design.Accent,
             CanvasColor = Design.BgSoft,
         });
         _chipProfile = new StatusChip
         {
             Text = "Perfil: " + _store.Profile.Nickname,
-            Location = new Point(278, 16),
+            Location = new Point(296, 16),
             Size = new Size(190, 28),
             DotColor = Design.ColorFromHex(_store.Profile.AvatarColor),
             CanvasColor = Design.BgSoft,
         };
         _chipProfile.Click += (_, _) => ShowSection(3);
         top.Controls.Add(_chipProfile);
-        top.Controls.Add(new Label
+        _chipNetwork = new StatusChip
+        {
+            Text = "Rede: detectando",
+            Location = new Point(496, 16),
+            Size = new Size(160, 28),
+            DotColor = Design.Accent2,
+            CanvasColor = Design.BgSoft,
+        };
+        _chipNetwork.Click += (_, _) => UpdateNetworkStatus();
+        top.Controls.Add(_chipNetwork);
+        var tagline = new Label
         {
             Text = "PONTO A PONTO  /  SEM CONTA  /  SEM NUVEM",
             Font = Design.Ui(9, FontStyle.Bold),
             ForeColor = Design.Faint,
             BackColor = Design.BgSoft,
-            Location = new Point(492, 20),
-            Size = new Size(450, 20),
-        });
+            Location = new Point(668, 20),
+            Size = new Size(360, 20),
+        };
+        top.Controls.Add(tagline);
+        Resize += (_, _) => tagline.Visible = ClientSize.Width >= 1180;
+        tagline.Visible = ClientSize.Width >= 1180;
 
         var minimize = MakeWindowButton("—", 1182);
+        minimize.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
         var close = MakeWindowButton("×", 1232);
+        close.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         close.ForeColor = Design.Danger;
-        close.Click += (_, _) => Close();
+        close.Click += (_, _) => ExitApplication();
         top.Controls.Add(minimize);
         top.Controls.Add(close);
         top.MouseDown += Top_MouseDown;
-        Controls.Add(top);
 
         // ---------- Navegação lateral ----------
-        var sidebar = new SidebarHost { Location = new Point(0, 60), Size = new Size(224, 760) };
+        var sidebar = new SidebarHost { Dock = DockStyle.Left, Width = 224 };
         sidebar.Controls.Add(MakeSection("NAVEGAÇÃO", 22));
         _navSend = MakeNav("Enviar", "01", NavGlyph.Send, 54, true);
         _navRecv = MakeNav("Receber", "02", NavGlyph.Receive, 116, false);
@@ -219,8 +249,9 @@ internal sealed class MainForm : Form
             Location = new Point(14, 105),
             Size = new Size(168, 32),
         });
+        localCard.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         sidebar.Controls.Add(localCard);
-        sidebar.Controls.Add(new Label
+        var footer = new Label
         {
             Text = "FASTSEND  ·  v" + UpdateService.CurrentVersion,
             Font = Design.Mono(8),
@@ -228,12 +259,19 @@ internal sealed class MainForm : Form
             BackColor = Design.BgSoft,
             Location = new Point(18, 730),
             Size = new Size(190, 18),
-        });
-        Controls.Add(sidebar);
+        };
+        footer.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+        sidebar.Controls.Add(footer);
 
         // ---------- Conteúdo ----------
-        var content = new ContentHost { Location = new Point(224, 60), Size = new Size(1056, 760) };
+        var content = new ContentHost { Dock = DockStyle.Fill, AutoScroll = true };
+        content.AutoScrollMinSize = new Size(1056, 760);
         Controls.Add(content);
+
+        // Ordem de encaixe (da maior para a menor prioridade): topo, lateral,
+        // conteúdo. Assim o conteúdo começa depois da navegação, sem sobreposição.
+        Controls.Add(sidebar);
+        Controls.Add(top);
 
         _eyebrow = MakeEyebrow("01 / TRANSFERÊNCIA DE ARQUIVOS", 28, 22);
         _heading = MakeHeading("Compartilhe sua pasta", 28, 46);
@@ -271,7 +309,7 @@ internal sealed class MainForm : Form
         content.Controls.Add(_chipUpdate);
 
         // Envio
-        _sendCard = MakeCard(28, 140, 1000, 270);
+        _sendCard = MakeCard(28, 140, 1000, 320);
         _sendCard.Controls.Add(MakeCardHead("01", "Origem da transferência", "O host é quem está com o arquivo.", "PASTA / ARQUIVO", 1000));
         _source = MakeInput(24, 76, 660, 44);
         _source.ReadOnly = true;
@@ -304,12 +342,34 @@ internal sealed class MainForm : Form
             Size = new Size(210, 38),
         };
         _sendCard.Controls.Add(_hint);
-        _create = MakeButton("Criar convite e hospedar", 646, 222, 330, 36, true);
+
+        _sendCard.Controls.Add(MakeFieldLabel("Endereço público / DDNS (opcional)", 24, 214));
+        _publicHost = MakeInput(24, 238, 320, 34);
+        _publicHost.Text = _settings.PublicHost;
+        _sendCard.Controls.Add(_publicHost);
+        _sendCard.Controls.Add(MakeFieldLabel("Limite MB/s", 360, 214));
+        _speedLimit = MakeNumber(360, 238, 90, 34, _settings.SpeedLimitMb, 0, 1024);
+        _sendCard.Controls.Add(_speedLimit);
+        _testConnection = MakeButton("Testar conexão", 464, 238, 150, 34);
+        _testConnection.Click += TestConnection_Click;
+        _sendCard.Controls.Add(_testConnection);
+        _networkStatus = new Label
+        {
+            Text = "Rede: detectando...",
+            Font = Design.Ui(9),
+            ForeColor = Design.Muted,
+            BackColor = Design.Panel,
+            Location = new Point(628, 222),
+            Size = new Size(348, 50),
+        };
+        _sendCard.Controls.Add(_networkStatus);
+
+        _create = MakeButton("Criar convite e hospedar", 646, 274, 330, 36, true);
         _create.Click += Create_Click;
         _sendCard.Controls.Add(_create);
         content.Controls.Add(_sendCard);
 
-        _codeCard = MakeCard(28, 422, 1000, 92);
+        _codeCard = MakeCard(28, 472, 1000, 92);
         _codeCard.Controls.Add(new Label
         {
             Text = "CONVITE GERADO",
@@ -388,6 +448,7 @@ internal sealed class MainForm : Form
         _friendsCard = MakeCard(28, 140, 1000, 470);
         _friendsCard.Controls.Add(MakeCardHead("02", "Sua rede local", "Contatos por código/QR, sem servidor.", "P2P", 1000));
         _contacts = new ContactList { Location = new Point(24, 72), Size = new Size(600, 372) };
+        _contacts.SelectedIndexChanged += Contact_SelectedIndexChanged;
         _friendsCard.Controls.Add(_contacts);
         _makeFriendInvite = MakeButton("Gerar meu convite + QR", 644, 76, 332, 44, true);
         _makeFriendInvite.Click += MakeFriendInvite_Click;
@@ -408,6 +469,12 @@ internal sealed class MainForm : Form
             Size = new Size(332, 174),
         };
         _friendsCard.Controls.Add(_friendStatus);
+        _resendFriend = MakeButton("Reenviar pedido", 644, 432, 160, 30);
+        _resendFriend.Click += ResendFriend_Click;
+        _friendsCard.Controls.Add(_resendFriend);
+        _checkFriend = MakeButton("Verificar status", 816, 432, 160, 30);
+        _checkFriend.Click += CheckFriend_Click;
+        _friendsCard.Controls.Add(_checkFriend);
         content.Controls.Add(_friendsCard);
 
         _addFriendCard = MakeCard(28, 622, 1000, 114);
@@ -597,6 +664,9 @@ internal sealed class MainForm : Form
         };
         releaseLink.Click += (_, _) => OpenReleases();
         _updateCard.Controls.Add(releaseLink);
+        _copyDiagnostics = MakeButton("Copiar diagnóstico", 720, 268, 256, 38);
+        _copyDiagnostics.Click += CopyDiagnostics_Click;
+        _updateCard.Controls.Add(_copyDiagnostics);
         content.Controls.Add(_updateCard);
 
         _flowCard = new DesignPanel
@@ -622,18 +692,18 @@ internal sealed class MainForm : Form
         content.Controls.Add(_flowCard);
 
         // Progresso
-        _progressCard = MakeCard(28, 528, 1000, 208);
+        _progressCard = MakeCard(28, 580, 1000, 156);
         _file = new Label
         {
             Text = "—",
             Font = Design.Ui(14, FontStyle.Bold),
             ForeColor = Design.TextStrong,
             BackColor = Design.Panel,
-            Location = new Point(24, 16),
-            Size = new Size(952, 28),
+            Location = new Point(24, 8),
+            Size = new Size(952, 26),
         };
         _progressCard.Controls.Add(_file);
-        _progressTrack = new MeterHost { Location = new Point(24, 54), Size = new Size(952, 12) };
+        _progressTrack = new MeterHost { Location = new Point(24, 40), Size = new Size(952, 12) };
         _progressFill = new GradientPanel
         {
             Location = Point.Empty,
@@ -644,11 +714,11 @@ internal sealed class MainForm : Form
         _progressTrack.Controls.Add(_progressFill);
         _progressCard.Controls.Add(_progressTrack);
 
-        _percent = MakeStat(_progressCard, 24, 84, "0%", "Progresso", 170);
-        _done = MakeStat(_progressCard, 214, 84, "—", "Transferido", 220);
-        _speed = MakeStat(_progressCard, 454, 84, "—", "Velocidade", 180);
-        _eta = MakeStat(_progressCard, 654, 84, "—", "ETA", 150);
-        _conns = MakeStat(_progressCard, 824, 84, "0", "Conexões", 140);
+        _percent = MakeStat(_progressCard, 24, 62, "0%", "Progresso", 170);
+        _done = MakeStat(_progressCard, 214, 62, "—", "Transferido", 220);
+        _speed = MakeStat(_progressCard, 454, 62, "—", "Velocidade", 180);
+        _eta = MakeStat(_progressCard, 654, 62, "—", "ETA", 150);
+        _conns = MakeStat(_progressCard, 824, 62, "0", "Conexões", 140);
 
         _status = new Label
         {
@@ -656,18 +726,21 @@ internal sealed class MainForm : Form
             Font = Design.Ui(10.5f),
             ForeColor = Design.Muted,
             BackColor = Design.Panel,
-            Location = new Point(24, 140),
-            Size = new Size(952, 24),
+            Location = new Point(24, 108),
+            Size = new Size(780, 22),
         };
         _progressCard.Controls.Add(_status);
+        _pause = MakeButton("Pausar", 820, 106, 156, 26);
+        _pause.Click += Pause_Click;
+        _progressCard.Controls.Add(_pause);
         _progressCard.Controls.Add(new Label
         {
             Text = "Dica: mantenha o app aberto enquanto a transferência estiver ativa.",
             Font = Design.Ui(9),
             ForeColor = Design.Faint,
             BackColor = Design.Panel,
-            Location = new Point(24, 176),
-            Size = new Size(952, 20),
+            Location = new Point(24, 134),
+            Size = new Size(952, 18),
         });
         content.Controls.Add(_progressCard);
 
@@ -678,8 +751,11 @@ internal sealed class MainForm : Form
         ApplyProfile(1);
 
         _friends = FriendService.Start(_store, CtrlProto.ControlPort, AskFriendRequestAsync, AskConnectAsync, OnFriendInvite);
+        _friends.PublicHost = _settings.PublicHost;
         RefreshContacts();
         RefreshProfile();
+        UpdateNetworkStatus();
+        SetupTray();
 
         ShowSection(0);
         Load += async (_, _) =>
@@ -687,6 +763,7 @@ internal sealed class MainForm : Form
             _friendStatus.Text = _friends.Listening
                 ? $"Serviço de amizade ativo na porta {CtrlProto.ControlPort}."
                 : $"Serviço de amizade indisponível (porta {CtrlProto.ControlPort} ocupada).";
+            RefreshFriendStatus();
             await CheckUpdatesAsync(true);
         };
     }
@@ -761,6 +838,161 @@ internal sealed class MainForm : Form
         _contacts.Items.Clear();
         foreach (var contact in _store.Contacts) _contacts.Items.Add(contact);
         if (_contacts.Items.Count > 0) _contacts.SelectedIndex = 0;
+        else RefreshFriendStatus();
+    }
+
+    private void Contact_SelectedIndexChanged(object? sender, EventArgs e) => RefreshFriendStatus();
+
+    private void RefreshFriendStatus()
+    {
+        if (_contacts.SelectedItem is not Contact contact)
+        {
+            _friendStatus.Text = _settings.PendingRequests.Count > 0
+                ? $"{_settings.PendingRequests.Count} pedido(s) pendente(s). Use “Reenviar pedido”."
+                : "Selecione um contato para enviar arquivos.";
+            return;
+        }
+
+        var endpoints = string.Join(", ", contact.Endpoints.Take(3).Select(e => e.Host));
+        _friendStatus.Text =
+            $"Chave: {CtrlProto.KeyId(contact.Secret)}\n" +
+            $"Endereços: {endpoints}\n" +
+            $"Adicionado: {contact.AddedAt:dd/MM/yyyy HH:mm}";
+    }
+
+    private void UpdateNetworkStatus()
+    {
+        var report = RemoteAccess.Inspect();
+        _chipNetwork.Text = report.TailscaleDetected
+            ? "Rede: Tailscale"
+            : report.HasPublic ? "Rede: público" : "Rede: local";
+        _chipNetwork.DotColor = report.TailscaleDetected || report.HasPublic
+            ? Design.Success : Design.Warn;
+        _networkStatus.Text = report.Summary;
+        _networkStatus.ForeColor = report.TailscaleDetected || report.HasPublic
+            ? Design.Success : Design.Warn;
+    }
+
+    private async void TestConnection_Click(object? sender, EventArgs e)
+    {
+        if (_busy) return;
+        SaveRemoteSettings();
+        _testConnection.Enabled = false;
+        _networkStatus.Text = "Testando portas...";
+        try
+        {
+            // A porta de transferência só abre ao criar o convite; o teste usa a
+            // porta de controle, que está sempre ativa, para validar o caminho.
+            var control = RemoteAccess.BuildEndpoints(CtrlProto.ControlPort, _settings.PublicHost);
+            var friend = await RemoteAccess.ProbeAsync(control, TimeSpan.FromSeconds(3));
+            _networkStatus.Text = friend.Ok
+                ? $"OK: {friend.Message} Transferência abre na porta {(int)_port.Value} ao gerar o convite."
+                : $"Falha: {friend.Message} Verifique firewall, Tailscale ou port forwarding.";
+            _networkStatus.ForeColor = friend.Ok ? Design.Success : Design.Danger;
+        }
+        finally
+        {
+            _testConnection.Enabled = true;
+        }
+    }
+
+    private async void CheckFriend_Click(object? sender, EventArgs e)
+    {
+        if (_contacts.SelectedItem is not Contact contact) return;
+        _checkFriend.Enabled = false;
+        _friendStatus.Text = "Verificando " + contact.Name + "...";
+        var (online, message) = await _friends.PingContactAsync(contact);
+        _friendStatus.Text = $"{(online ? "● online" : "● offline")} — {message}\n" +
+                             $"Chave: {CtrlProto.KeyId(contact.Secret)}";
+        _friendStatus.ForeColor = online ? Design.Success : Design.Warn;
+        _checkFriend.Enabled = true;
+    }
+
+    private async void ResendFriend_Click(object? sender, EventArgs e)
+    {
+        if (_busy) return;
+        _settings.PrunePending();
+        if (_settings.PendingRequests.Count == 0)
+        {
+            AppDialog.Show("Nenhum pedido pendente.", "FastSend", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        _busy = true;
+        _resendFriend.Enabled = false;
+        foreach (var pending in _settings.PendingRequests.ToList())
+        {
+            try
+            {
+                var peer = await _friends.SendFriendRequestAsync(FriendCode.Parse(pending.Code));
+                _settings.RemovePending(pending.Code);
+                _friendStatus.Text = "Pedido aceito por " + peer.Nickname + ".";
+                _friendStatus.ForeColor = Design.Success;
+                RefreshContacts();
+            }
+            catch (Exception ex)
+            {
+                _friendStatus.Text = "Falha ao reenviar para " + pending.Name + ": " + ex.Message;
+                _friendStatus.ForeColor = Design.Warn;
+            }
+        }
+        _busy = false;
+        _resendFriend.Enabled = true;
+    }
+
+    private void SaveRemoteSettings()
+    {
+        _settings.PublicHost = _publicHost.Text.Trim();
+        _settings.SpeedLimitMb = (int)_speedLimit.Value;
+        _settings.Save();
+        _friends.PublicHost = _settings.PublicHost;
+    }
+
+    private void SetupTray()
+    {
+        _tray = new NotifyIcon
+        {
+            Text = "FastSend",
+            Icon = CreateTrayIcon(),
+            Visible = true,
+        };
+        var menu = new ContextMenuStrip
+        {
+            BackColor = Design.Panel,
+            ForeColor = Design.Text,
+            RenderMode = ToolStripRenderMode.System,
+        };
+        menu.Items.Add("Abrir FastSend", null, (_, _) => RestoreFromTray());
+        menu.Items.Add("Sair", null, (_, _) => ExitApplication());
+        _tray.ContextMenuStrip = menu;
+        _tray.DoubleClick += (_, _) => RestoreFromTray();
+    }
+
+    private void RestoreFromTray()
+    {
+        ShowInTaskbar = true;
+        Show();
+        WindowState = FormWindowState.Normal;
+        BringToFront();
+    }
+
+    private void ExitApplication()
+    {
+        _allowClose = true;
+        Close();
+    }
+
+    private static Icon CreateTrayIcon()
+    {
+        using var bitmap = new Bitmap(32, 32);
+        using var g = Graphics.FromImage(bitmap);
+        g.Clear(Design.Bg);
+        using var brush = new SolidBrush(Design.Accent);
+        g.FillEllipse(brush, 2, 2, 28, 28);
+        TextRenderer.DrawText(g, "F", Design.Ui(18, FontStyle.Bold),
+            new Rectangle(2, 2, 28, 28), Design.OnAccent,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        return Icon.FromHandle(bitmap.GetHicon());
     }
 
     private void SaveProfile_Click(object? sender, EventArgs e)
@@ -788,6 +1020,7 @@ internal sealed class MainForm : Form
 
         try
         {
+            SaveRemoteSettings();
             var token = RandomNumberGenerator.GetBytes(16);
             _store.AddInviteToken(token);
             var code = FriendCode.Build(new FriendInvite(
@@ -795,12 +1028,13 @@ internal sealed class MainForm : Form
                 _store.Profile.Nickname,
                 _store.Profile.AvatarColor,
                 CtrlProto.ControlPort,
-                NetHelpers.LocalEndpoints(CtrlProto.ControlPort),
+                RemoteAccess.BuildEndpoints(CtrlProto.ControlPort, _settings.PublicHost),
                 token));
             using var form = new QrForm(code, "Convite de amizade");
             form.ShowDialog(this);
             TryCopy(code);
             _friendStatus.Text = "Convite de amizade gerado e copiado. Válido por 7 dias.";
+            UpdateNetworkStatus();
         }
         catch (Exception ex)
         {
@@ -822,12 +1056,15 @@ internal sealed class MainForm : Form
         try { invite = FriendCode.Parse(raw); }
         catch (Exception ex) { Fail(ex, "Código inválido"); return; }
 
+        _settings.AddPending(raw, invite.Name, TimeSpan.FromMinutes(2));
+        RefreshFriendStatus();
         _busy = true;
         _addFriend.Enabled = false;
         _addFriend.Text = "Enviando...";
         try
         {
             var peer = await Task.Run(() => _friends.SendFriendRequestAsync(invite));
+            _settings.RemovePending(raw);
             RefreshContacts();
             _friendStatus.Text = "Você e " + peer.Nickname + " agora são amigos.";
             _friendStatus.ForeColor = Design.Success;
@@ -869,13 +1106,16 @@ internal sealed class MainForm : Form
         {
             await _friends.SendConnectRequestAsync(contact, DisplayName(source));
 
+            SaveRemoteSettings();
+            SetPaused(false);
             _sender?.Dispose();
             var port = (int)_port.Value;
             var chunk = (int)_chunk.Value;
             var root = RandomNumberGenerator.GetBytes(16);
-            var inviteCode = InviteCode.Build(root, port, NetHelpers.LocalEndpoints(port), chunk);
+            var inviteCode = InviteCode.Build(root, port, RemoteAccess.BuildEndpoints(port, _settings.PublicHost), chunk);
+            var bytesPerSecond = _settings.SpeedLimitMb * 1024L * 1024L;
 
-            _sender = await Task.Run(() => Sender.StartAsync(source, port, root, chunk, OnStatus));
+            _sender = await Task.Run(() => Sender.StartAsync(source, port, root, chunk, OnStatus, bytesPerSecond, _gate));
             await _friends.SendInviteAsync(contact, inviteCode);
 
             _code.Text = inviteCode;
@@ -904,6 +1144,7 @@ internal sealed class MainForm : Form
         var confirm = AppDialog.Show("Remover " + contact.Name + " dos contatos?", "FastSend",
             MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (confirm != DialogResult.Yes) return;
+        _friends.ForgetContact(contact);
         _store.Remove(contact.Id);
         RefreshContacts();
         _friendStatus.Text = contact.Name + " removido.";
@@ -1069,13 +1310,15 @@ internal sealed class MainForm : Form
         _chipStatus.DotColor = Design.Warn;
         try
         {
+            SaveRemoteSettings();
             var port = (int)_port.Value;
             var chunk = (int)_chunk.Value;
             var root = RandomNumberGenerator.GetBytes(16);
-            var inviteCode = InviteCode.Build(root, port, NetHelpers.LocalEndpoints(port), chunk);
+            var inviteCode = InviteCode.Build(root, port, RemoteAccess.BuildEndpoints(port, _settings.PublicHost), chunk);
+            var bytesPerSecond = _settings.SpeedLimitMb * 1024L * 1024L;
 
             _sender?.Dispose();
-            _sender = await Task.Run(() => Sender.StartAsync(source, port, root, chunk, OnStatus));
+            _sender = await Task.Run(() => Sender.StartAsync(source, port, root, chunk, OnStatus, bytesPerSecond, _gate));
 
             _code.Text = inviteCode;
             TryCopy(inviteCode);
@@ -1113,6 +1356,7 @@ internal sealed class MainForm : Form
         }
 
         _busy = true;
+        SetPaused(false);
         _recvCode.Text = code;
         _dest.Text = destination;
         _download.Enabled = false;
@@ -1122,7 +1366,7 @@ internal sealed class MainForm : Form
         try
         {
             var invite = InviteCode.Parse(code);
-            await Task.Run(() => Receiver.RunAsync(invite, destination, (int)_workers.Value, _force.Checked, OnStatus));
+            await Task.Run(() => Receiver.RunAsync(invite, destination, (int)_workers.Value, _force.Checked, OnStatus, _gate));
             AppDialog.Show("Download concluído e verificado!" + (requestedBy is null ? "" : " De " + requestedBy + "."), "FastSend");
         }
         catch (Exception ex)
@@ -1136,6 +1380,22 @@ internal sealed class MainForm : Form
             _download.Text = "Baixar agora";
             TryAutoInstallPending();
             TryStartQueuedDownload();
+        }
+    }
+
+    private void Pause_Click(object? sender, EventArgs e) => SetPaused(!_gate.Paused);
+
+    private void SetPaused(bool paused)
+    {
+        if (paused) _gate.Pause();
+        else _gate.Resume();
+        _pause.Text = paused ? "Retomar" : "Pausar";
+        _pause.ForeColor = paused ? Design.Warn : Design.Text;
+        if (paused)
+        {
+            _status.Text = "pausado";
+            _chipStatus.Text = "Pausado";
+            _chipStatus.DotColor = Design.Warn;
         }
     }
 
@@ -1154,14 +1414,28 @@ internal sealed class MainForm : Form
             _speed.Text = FormatBytes((long)speed) + "/s";
             _eta.Text = speed > 0 ? FormatTime((status.Total - status.Done) / speed) : "—";
             _conns.Text = status.Connections.ToString();
-            _status.Text = status.Error is not null ? "erro: " + status.Error : status.Text;
+            _status.Text = _gate.Paused
+                ? "pausado"
+                : status.Error is not null ? "erro: " + status.Error : status.Text;
 
             if (status.Error is null && ratio >= 1 && status.Text == "concluído")
             {
                 _chipStatus.Text = "Concluído";
                 _chipStatus.DotColor = Design.Success;
+                var key = status.Mode + "|" + status.FileName + "|" + status.StartedAt.Ticks;
+                if (_historyKey != key)
+                {
+                    _historyKey = key;
+                    _settings.AddHistory(new TransferHistoryItem(
+                        status.Mode == "send" ? "envio" : "download",
+                        status.FileName,
+                        status.Total,
+                        true,
+                        DateTime.UtcNow,
+                        null));
+                }
             }
-            else if (status.Error is null && !_busy)
+            else if (status.Error is null && !_busy && !_gate.Paused)
             {
                 _chipStatus.Text = "Pronto";
                 _chipStatus.DotColor = Design.Success;
@@ -1183,7 +1457,12 @@ internal sealed class MainForm : Form
                 Ui(() =>
                 {
                     _updateStatus.Text = "Você está na versão mais recente.";
-                    _notes.Text = $"Versão instalada: v{UpdateService.CurrentVersion}\nRepositório: {UpdateService.Repo}";
+                    var history = _settings.History.Count == 0
+                        ? "Nenhuma transferência registrada."
+                        : string.Join(Environment.NewLine, _settings.History.Take(5).Select(h =>
+                            $"{h.At:dd/MM HH:mm} · {h.Direction} · {h.Name} · {FormatBytes(h.Bytes)}"));
+                    _notes.Text = $"Versão instalada: v{UpdateService.CurrentVersion}\n" +
+                                  $"Repositório: {UpdateService.Repo}\n\nÚltimas transferências:\n{history}";
                     _chipUpdate.Text = "Atualizado";
                     _chipUpdate.DotColor = Design.Success;
                 });
@@ -1243,7 +1522,7 @@ internal sealed class MainForm : Form
             UpdateService.ApplyAndRestart(exe, info.Version);
             _pendingUpdate = null;
             await Task.Delay(400);
-            Ui(Close);
+            Ui(ExitApplication);
         }
         catch (Exception ex)
         {
@@ -1264,6 +1543,19 @@ internal sealed class MainForm : Form
     }
 
     private void ChipUpdate_Click(object? sender, EventArgs e) => OpenReleases();
+
+    private void CopyDiagnostics_Click(object? sender, EventArgs e)
+    {
+        try
+        {
+            TryCopy(DiagnosticsService.Build(_store, _friends, _settings));
+            _updateStatus.Text = "Diagnóstico copiado (sem segredos ou códigos).";
+        }
+        catch (Exception ex)
+        {
+            Fail(ex, "Erro ao copiar diagnóstico");
+        }
+    }
 
     private static void OpenReleases()
     {
@@ -1324,8 +1616,22 @@ internal sealed class MainForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (!_allowClose && e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true;
+            Hide();
+            ShowInTaskbar = false;
+            _tray?.ShowBalloonTip(2000, "FastSend", "O app continua aberto na bandeja.", ToolTipIcon.Info);
+            return;
+        }
+
         _sender?.Dispose();
         _friends?.Dispose();
+        if (_tray is not null)
+        {
+            _tray.Visible = false;
+            _tray.Dispose();
+        }
         base.OnFormClosing(e);
     }
 
@@ -1361,11 +1667,11 @@ internal sealed class MainForm : Form
     private static Label MakeHeading(string text, int x, int y) => new()
     {
         Text = text,
-        Font = Design.Ui(25, FontStyle.Bold),
+        Font = Design.Ui(22, FontStyle.Bold),
         ForeColor = Design.TextStrong,
         BackColor = Design.Bg,
         Location = new Point(x, y),
-        Size = new Size(720, 40),
+        Size = new Size(900, 44),
     };
 
     private static Label MakeSection(string text, int y) => new()

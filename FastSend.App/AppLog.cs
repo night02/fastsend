@@ -29,4 +29,23 @@ internal static class AppLog
             // Log nunca pode derrubar a UI.
         }
     }
+
+    public static string Tail(int lines = 12)
+    {
+        try
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "fastsend-error.log");
+            if (!File.Exists(path)) return "sem erros registrados";
+            return File.ReadAllLines(path)
+                .Where(l => l.Length > 0 && !l.StartsWith("   at ", StringComparison.Ordinal))
+                .TakeLast(lines)
+                .ToList() is { Count: > 0 } list
+                ? string.Join(Environment.NewLine, list)
+                : "sem erros registrados";
+        }
+        catch
+        {
+            return "log indisponível";
+        }
+    }
 }

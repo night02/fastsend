@@ -27,6 +27,9 @@ internal sealed class FriendService : IDisposable
 
     public bool Listening { get; private set; }
 
+    /// <summary>Endereço público/DDNS configurado pelo usuário, se houver.</summary>
+    public string? PublicHost { get; set; }
+
     private FriendService(
         ProfileStore store,
         int port,
@@ -116,20 +119,36 @@ internal sealed class FriendService : IDisposable
 
         try
         {
-            var key = await CtrlProto.ReadHelloAsync(reader, Resolve);
+            string? usedKeyId = null;
+            var key = await CtrlProto.ReadHelloAsync(reader, keyId =>
+            {
+                var root = Resolve(keyId);
+                if (root is not null) usedKeyId = keyId;
+                return root;
+            });
             var msg = await Proto.RecvJsonAsync<CtrlMsg>(reader, key);
             var remoteIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
 
             switch (msg.Op)
             {
                 case "friend_request":
-                    await HandleFriendRequestAsync(stream, key, msg, remoteIp);
+                    await HandleFriendRequestAsync(stream, key, msg, remoteIp, usedKeyId);
                     break;
                 case "connect_request":
                     await HandleConnectRequestAsync(stream, key, msg);
                     break;
                 case "transfer_invite":
                     await HandleTransferInviteAsync(stream, key, msg);
+                    break;
+                case "ping":
+                    await ReplyAsync(stream, key, new CtrlMsg
+                    {
+                        Op = "pong",
+                        Ok = true,
+                        Id = _profile.Id,
+                        Name = _profile.Nickname,
+                        LastSeen = DateTime.UtcNow,
+                    });
                     break;
                 default:
                     await ReplyAsync(stream, key, new CtrlMsg { Ok = false, Error = "Operação desconhecida." });
@@ -146,7 +165,12 @@ internal sealed class FriendService : IDisposable
         }
     }
 
-    private async Task HandleFriendRequestAsync(Stream stream, byte[] key, CtrlMsg msg, string? remoteIp)
+    private async Task HandleFriendRequestAsync(
+        Stream stream,
+        byte[] key,
+        CtrlMsg msg,
+        string? remoteIp,
+        string? inviteKeyId)
     {
         var peer = new LocalProfile(
             msg.Id ?? "",
@@ -177,7 +201,8 @@ internal sealed class FriendService : IDisposable
             peer.AvatarColor,
             endpoints,
             secret,
-            DateTime.UtcNow);
+            DateTime.UtcNow,
+            inviteKeyId);
 
         _store.AddOrUpdate(contact);
         _secrets[CtrlProto.KeyId(secret)] = secret;
@@ -189,7 +214,7 @@ internal sealed class FriendService : IDisposable
             Id = _profile.Id,
             Name = _profile.Nickname,
             Avatar = _profile.AvatarColor,
-            Endpoints = CtrlProto.SerializeEndpoints(NetHelpers.LocalEndpoints(_port)),
+            Endpoints = CtrlProto.SerializeEndpoints(RemoteAccess.BuildEndpoints(_port, PublicHost)),
             Secret = Convert.ToHexString(secret),
         });
     }
@@ -248,7 +273,7 @@ internal sealed class FriendService : IDisposable
             Id = _profile.Id,
             Name = _profile.Nickname,
             Avatar = _profile.AvatarColor,
-            Endpoints = CtrlProto.SerializeEndpoints(NetHelpers.LocalEndpoints(_port)),
+            Endpoints = CtrlProto.SerializeEndpoints(RemoteAccess.BuildEndpoints(_port, PublicHost)),
         });
 
         var reply = await Proto.RecvJsonAsync<CtrlMsg>(reader, key);
@@ -262,7 +287,8 @@ internal sealed class FriendService : IDisposable
             string.IsNullOrWhiteSpace(reply.Avatar) ? "#6366F1" : reply.Avatar,
             CtrlProto.ParseEndpoints(reply.Endpoints),
             secret,
-            DateTime.UtcNow);
+            DateTime.UtcNow,
+            CtrlProto.KeyId(invite.Token));
 
         _store.AddOrUpdate(contact);
         _secrets[CtrlProto.KeyId(secret)] = secret;
@@ -309,6 +335,35 @@ internal sealed class FriendService : IDisposable
         var reply = await Proto.RecvJsonAsync<CtrlMsg>(reader, key);
         if (reply.Ok != true)
             throw new IOException(reply.Error ?? "O contato não recebeu o convite.");
+    }
+
+    public async Task<(bool Online, string Message)> PingContactAsync(Contact contact)
+    {
+        try
+        {
+            using var client = await NetHelpers.ConnectAnyAsync(contact.Endpoints);
+            client.NoDelay = true;
+            await using var stream = client.GetStream();
+            var reader = new SocketReader(stream);
+            var key = await CtrlProto.WriteHelloAsync(stream, contact.Secret);
+            await Proto.SendJsonAsync(stream, key, new CtrlMsg { Op = "ping" });
+            var reply = await Proto.RecvJsonAsync<CtrlMsg>(reader, key);
+            return reply.Op == "pong" && reply.Ok == true
+                ? (true, reply.Name ?? contact.Name)
+                : (false, reply.Error ?? "Resposta inesperada.");
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    public void ForgetContact(Contact contact)
+    {
+        if (!string.IsNullOrWhiteSpace(contact.InviteKeyId))
+            _tokens.TryRemove(contact.InviteKeyId!, out _);
+        _secrets.TryRemove(CtrlProto.KeyId(contact.Secret), out _);
+        _pending.TryRemove(contact.Id, out _);
     }
 
     private static async Task ReplyAsync(Stream stream, byte[] key, CtrlMsg reply) =>

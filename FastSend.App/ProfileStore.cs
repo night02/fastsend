@@ -14,7 +14,8 @@ internal sealed record Contact(
     string AvatarColor,
     List<(string Host, int Port)> Endpoints,
     byte[] Secret,
-    DateTime AddedAt)
+    DateTime AddedAt,
+    string? InviteKeyId = null)
 {
     public LocalProfile ToProfile() => new(Id, Name, AvatarColor, AddedAt);
 }
@@ -34,6 +35,7 @@ internal sealed class ProfileStore
     private readonly string _profilePath;
     private readonly string _contactsPath;
     private readonly string _invitesPath;
+    private readonly Dictionary<string, DateTime> _inviteDates = new(StringComparer.OrdinalIgnoreCase);
     private List<Contact> _contacts;
 
     public LocalProfile Profile { get; private set; }
@@ -54,6 +56,8 @@ internal sealed class ProfileStore
         _contacts = LoadContacts();
         InviteTokens = PruneInvites();
         SaveContacts();
+        // Migra convites antigos em texto puro para DPAPI sem perder a validade.
+        if (InviteTokens.Count > 0) SaveInvites();
     }
 
     public static string ShortId(string id)
@@ -88,23 +92,43 @@ internal sealed class ProfileStore
 
     public void Remove(string id)
     {
+        var contact = _contacts.FirstOrDefault(c => c.Id == id);
         _contacts.RemoveAll(c => c.Id == id);
         SaveContacts();
+
+        // Revoga o convite que criou este contato e qualquer token ligado a ele.
+        if (contact is not null && !string.IsNullOrWhiteSpace(contact.InviteKeyId))
+        {
+            var keyId = contact.InviteKeyId!;
+            InviteTokens = InviteTokens.Where(t => !string.Equals(CtrlProto.KeyId(t), keyId, StringComparison.OrdinalIgnoreCase)).ToList();
+            _inviteDates.Remove(keyId);
+            SaveInvites();
+        }
     }
 
     public void AddInviteToken(byte[] token)
     {
         var list = InviteTokens.ToList();
         list.Add(token);
+        _inviteDates[CtrlProto.KeyId(token)] = DateTime.UtcNow;
+        WriteInvites(list);
+        InviteTokens = PruneInvites();
+    }
+
+    private void SaveInvites() => WriteInvites(InviteTokens);
+
+    private void WriteInvites(IEnumerable<byte[]> tokens)
+    {
         Write(_invitesPath, new InvitesDto
         {
-            Tokens = list.Select(t => new InviteTokenDto
+            Tokens = tokens.Select(t => new InviteTokenDto
             {
-                Token = Convert.ToHexString(t),
-                CreatedAt = DateTime.UtcNow,
+                Token = SecretVault.Protect(t),
+                CreatedAt = _inviteDates.TryGetValue(CtrlProto.KeyId(t), out var created)
+                    ? created
+                    : DateTime.UtcNow,
             }).ToList(),
         });
-        InviteTokens = PruneInvites();
     }
 
     private LocalProfile LoadOrCreateProfile()
@@ -147,6 +171,8 @@ internal sealed class ProfileStore
             foreach (var item in dto?.Contacts ?? new List<ContactDto>())
             {
                 if (string.IsNullOrWhiteSpace(item.Id) || string.IsNullOrWhiteSpace(item.Secret)) continue;
+                var secret = SecretVault.Unprotect(item.Secret);
+                if (secret.Length == 0) continue;
                 result.Add(new Contact(
                     item.Id,
                     string.IsNullOrWhiteSpace(item.Name) ? "Amigo" : item.Name,
@@ -156,8 +182,9 @@ internal sealed class ProfileStore
                         .Where(e => e.Host.Length > 0)
                         .Take(8)
                         .ToList(),
-                    Convert.FromHexString(item.Secret),
-                    item.AddedAt == default ? DateTime.UtcNow : item.AddedAt));
+                    secret,
+                    item.AddedAt == default ? DateTime.UtcNow : item.AddedAt,
+                    string.IsNullOrWhiteSpace(item.InviteKeyId) ? null : item.InviteKeyId));
             }
             return result;
         }
@@ -179,7 +206,10 @@ internal sealed class ProfileStore
             foreach (var item in dto?.Tokens ?? new List<InviteTokenDto>())
             {
                 if (item.CreatedAt < cutoff || string.IsNullOrWhiteSpace(item.Token)) continue;
-                tokens.Add(Convert.FromHexString(item.Token));
+                var token = SecretVault.Unprotect(item.Token);
+                if (token.Length == 0) continue;
+                tokens.Add(token);
+                _inviteDates[CtrlProto.KeyId(token)] = item.CreatedAt;
             }
             return tokens;
         }
@@ -200,7 +230,8 @@ internal sealed class ProfileStore
                 Name = c.Name,
                 Avatar = c.AvatarColor,
                 Endpoints = c.Endpoints.Select(e => $"{e.Host}:{e.Port}").ToList(),
-                Secret = Convert.ToHexString(c.Secret),
+                Secret = SecretVault.Protect(c.Secret),
+                InviteKeyId = c.InviteKeyId,
                 AddedAt = c.AddedAt,
             }).ToList(),
         });
@@ -233,6 +264,7 @@ internal sealed class ProfileStore
         public string? Avatar { get; set; }
         public List<string> Endpoints { get; set; } = new();
         public string? Secret { get; set; }
+        public string? InviteKeyId { get; set; }
         public DateTime AddedAt { get; set; }
     }
 

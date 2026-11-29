@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Reflection;
 using System.Text.Json;
 
@@ -10,7 +11,9 @@ internal sealed record UpdateInfo(
     string AssetName,
     string DownloadUrl,
     string ReleaseUrl,
-    string? Notes);
+    string? Notes,
+    string ChecksumUrl,
+    string Sha256);
 
 internal static class UpdateService
 {
@@ -51,25 +54,39 @@ internal static class UpdateService
         if (!IsNewer(CurrentVersion, version)) return null;
 
         string? downloadUrl = null;
+        string? checksumUrl = null;
         if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
             foreach (var asset in assets.EnumerateArray())
             {
                 var name = asset.TryGetProperty("name", out var n) ? n.GetString() : null;
                 var url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
-                if (string.Equals(name, AssetName, StringComparison.OrdinalIgnoreCase) && url is not null)
-                {
-                    downloadUrl = url;
-                    break;
-                }
+                if (url is null) continue;
+                if (string.Equals(name, AssetName, StringComparison.OrdinalIgnoreCase)) downloadUrl = url;
+                if (string.Equals(name, AssetName + ".sha256", StringComparison.OrdinalIgnoreCase)) checksumUrl = url;
             }
         }
 
-        if (downloadUrl is null) return null;
+        // Sem checksum publicado, o auto-install não é aceito.
+        if (downloadUrl is null || checksumUrl is null) return null;
+
+        using var checksumResponse = await Client.GetAsync(checksumUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!checksumResponse.IsSuccessStatusCode) return null;
+        var checksumText = await checksumResponse.Content.ReadAsStringAsync(ct);
+        var sha256 = checksumText.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault(p => p.Length == 64 && p.All(Uri.IsHexDigit));
+        if (sha256 is null) return null;
 
         var releaseUrl = root.TryGetProperty("html_url", out var h) ? h.GetString() : $"https://github.com/{Repo}/releases";
         var notes = root.TryGetProperty("body", out var b) ? b.GetString() : null;
-        return new UpdateInfo(version, AssetName, downloadUrl, releaseUrl ?? $"https://github.com/{Repo}/releases", notes);
+        return new UpdateInfo(
+            version,
+            AssetName,
+            downloadUrl,
+            releaseUrl ?? $"https://github.com/{Repo}/releases",
+            notes,
+            checksumUrl,
+            sha256.ToUpperInvariant());
     }
 
     public static async Task<string> DownloadAsync(UpdateInfo info, IProgress<double>? progress, CancellationToken ct = default)
@@ -96,6 +113,14 @@ internal static class UpdateService
         }
 
         if (readTotal < 1024 * 1024) throw new IOException("Download da atualização falhou ou está corrompido.");
+
+        await using var verify = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, true);
+        var actual = Convert.ToHexString(await SHA256.HashDataAsync(verify, ct));
+        if (!string.Equals(actual, info.Sha256, StringComparison.OrdinalIgnoreCase))
+        {
+            File.Delete(temp);
+            throw new IOException("Hash da atualização não confere com a release. Instalação cancelada.");
+        }
         return temp;
     }
 

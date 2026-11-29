@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace FastSend.App;
 
@@ -49,6 +50,51 @@ internal static class SelfTest
             }
 
             lines.Add("OK: pasta enviada, recebida e verificada byte a byte.");
+
+            // Migração de segredos antigos em texto puro para DPAPI.
+            var profileDir = Path.Combine(temp, "perfil");
+            Directory.CreateDirectory(profileDir);
+            var legacySecret = RandomNumberGenerator.GetBytes(16);
+            var legacyToken = RandomNumberGenerator.GetBytes(16);
+            var contactsPath = Path.Combine(profileDir, "contacts.json");
+            var invitesPath = Path.Combine(profileDir, "invites.json");
+            File.WriteAllText(contactsPath, JsonSerializer.Serialize(new
+            {
+                Contacts = new[]
+                {
+                    new
+                    {
+                        Id = "TESTE", Name = "Legado", Avatar = "#6366F1",
+                        Endpoints = new[] { "127.0.0.1:7781" },
+                        Secret = Convert.ToHexString(legacySecret),
+                        AddedAt = DateTime.UtcNow,
+                    },
+                },
+            }));
+            File.WriteAllText(invitesPath, JsonSerializer.Serialize(new
+            {
+                Tokens = new[]
+                {
+                    new { Token = Convert.ToHexString(legacyToken), CreatedAt = DateTime.UtcNow },
+                },
+            }));
+            var store = new ProfileStore(profileDir);
+            if (store.Contacts.Count != 1 || !store.Contacts[0].Secret.SequenceEqual(legacySecret))
+                throw new Exception("migração do contato falhou");
+            if (store.InviteTokens.Count != 1 || !store.InviteTokens[0].SequenceEqual(legacyToken))
+                throw new Exception("migração do convite falhou");
+            if (!File.ReadAllText(contactsPath).Contains("dpapi:", StringComparison.Ordinal) ||
+                !File.ReadAllText(invitesPath).Contains("dpapi:", StringComparison.Ordinal))
+                throw new Exception("segredos não foram protegidos com DPAPI");
+            lines.Add("OK: segredos antigos migrados para DPAPI.");
+
+            var routed = RemoteAccess.BuildEndpoints(7777, "100.64.9.9", new[]
+            {
+                ("192.168.1.10", 7777), ("100.64.0.2", 7777),
+            });
+            if (routed[0].Host != "100.64.0.2" || routed[1].Host != "100.64.9.9")
+                throw new Exception("ordenação dos endpoints remotos divergente");
+            lines.Add("OK: endpoints Tailscale/DDNS priorizados no convite.");
         }
         catch (Exception ex)
         {

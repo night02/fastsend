@@ -50,6 +50,82 @@ internal static class NetHelpers
     }
 }
 
+/// <summary>Limitador simples de vazão para o host, em bytes por segundo.</summary>
+internal sealed class RateLimiter
+{
+    private readonly object _gate = new();
+    private readonly long _bytesPerSecond;
+    private double _tokens;
+    private DateTime _last = DateTime.UtcNow;
+
+    public RateLimiter(long bytesPerSecond)
+    {
+        _bytesPerSecond = Math.Max(0, bytesPerSecond);
+        _tokens = _bytesPerSecond * 2d;
+    }
+
+    public async Task WaitAsync(int bytes)
+    {
+        if (_bytesPerSecond <= 0 || bytes <= 0) return;
+
+        while (true)
+        {
+            double delayMs;
+            lock (_gate)
+            {
+                var now = DateTime.UtcNow;
+                _tokens = Math.Min(1_073_741_824d, _tokens + (now - _last).TotalSeconds * _bytesPerSecond);
+                _last = now;
+                if (_tokens >= bytes)
+                {
+                    _tokens -= bytes;
+                    return;
+                }
+                delayMs = (bytes - _tokens) * 1000d / _bytesPerSecond;
+            }
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Clamp(delayMs, 1, 1000)));
+        }
+    }
+}
+
+/// <summary>Barreira cooperativa para pausar/retomar transferências ativas.</summary>
+internal sealed class TransferGate
+{
+    private readonly object _sync = new();
+    private TaskCompletionSource? _resume;
+
+    public bool Paused
+    {
+        get { lock (_sync) return _resume is not null; }
+    }
+
+    public void Pause()
+    {
+        lock (_sync)
+        {
+            _resume ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
+    public void Resume()
+    {
+        TaskCompletionSource? waiting;
+        lock (_sync)
+        {
+            waiting = _resume;
+            _resume = null;
+        }
+        waiting?.TrySetResult();
+    }
+
+    public async Task WaitAsync()
+    {
+        Task? wait;
+        lock (_sync) wait = _resume?.Task;
+        if (wait is not null) await wait;
+    }
+}
+
 internal sealed class Sender : IDisposable
 {
     private readonly TcpListener _listener;
@@ -59,6 +135,8 @@ internal sealed class Sender : IDisposable
     private readonly int _chunkSize;
     private readonly long _chunks;
     private readonly Action<TransferStatus> _update;
+    private readonly RateLimiter _limiter;
+    private readonly TransferGate? _gate;
     private readonly DateTime _started = DateTime.UtcNow;
     private readonly SemaphoreSlim _manifestLock = new(1, 1);
     private Msg? _manifest;
@@ -66,7 +144,14 @@ internal sealed class Sender : IDisposable
     private long _served;
     private bool _running = true;
 
-    private Sender(string source, int port, byte[] root, int chunkMb, Action<TransferStatus> update)
+    private Sender(
+        string source,
+        int port,
+        byte[] root,
+        int chunkMb,
+        Action<TransferStatus> update,
+        long bytesPerSecond,
+        TransferGate? gate)
     {
         _root = root;
         _fid = Proto.FileId(root);
@@ -74,12 +159,21 @@ internal sealed class Sender : IDisposable
         _chunkSize = Math.Max(1, chunkMb) * 1024 * 1024;
         _chunks = Math.Max(1, (_archive.TotalSize + _chunkSize - 1) / _chunkSize);
         _update = update;
+        _limiter = new RateLimiter(bytesPerSecond);
+        _gate = gate;
         _listener = new TcpListener(IPAddress.Any, port);
     }
 
-    public static async Task<Sender> StartAsync(string source, int port, byte[] root, int chunkMb, Action<TransferStatus> update)
+    public static async Task<Sender> StartAsync(
+        string source,
+        int port,
+        byte[] root,
+        int chunkMb,
+        Action<TransferStatus> update,
+        long bytesPerSecond = 0,
+        TransferGate? gate = null)
     {
-        var sender = new Sender(source, port, root, chunkMb, update);
+        var sender = new Sender(source, port, root, chunkMb, update, bytesPerSecond, gate);
         sender._listener.Start();
         sender.Publish("esperando receptor");
         _ = Task.Run(sender.AcceptLoopAsync);
@@ -138,10 +232,12 @@ internal sealed class Sender : IDisposable
                         continue;
                     }
 
+                    if (_gate is not null) await _gate.WaitAsync();
                     var offset = i * _chunkSize;
                     var length = (int)Math.Min(_chunkSize, _archive.TotalSize - offset);
                     var buffer = new byte[Math.Max(0, length)];
                     var read = await archiveReader.ReadAtAsync(offset, buffer, buffer.Length);
+                    await _limiter.WaitAsync(read);
                     await Proto.WriteFrameAsync(
                         stream,
                         key,
@@ -295,7 +391,8 @@ internal static class Receiver
         string destination,
         int workers,
         bool force,
-        Action<TransferStatus> update)
+        Action<TransferStatus> update,
+        TransferGate? gate = null)
     {
         var started = DateTime.UtcNow;
         var manifest = await FetchManifestAsync(invite);
@@ -353,6 +450,7 @@ internal static class Receiver
         {
             while (scheduler.Remaining > 0)
             {
+                if (gate is not null) await gate.WaitAsync();
                 TcpClient? client = null;
                 var connected = false;
                 try
@@ -373,6 +471,7 @@ internal static class Receiver
                     {
                         var i = scheduler.Take();
                         if (i < 0) break;
+                        if (gate is not null) await gate.WaitAsync();
 
                         await Proto.SendJsonAsync(stream, key, new Msg { Op = "chunk", I = i });
                         var pt = await Proto.ReadFrameAsync(reader, key, Proto.ChunkAad(fid, i));
